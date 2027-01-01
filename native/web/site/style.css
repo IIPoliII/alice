@@ -107,29 +107,31 @@ canvas {
     text-shadow: 0 1px 3px #000, 0 0 12px #000;
     font-size: 1.05rem;
 }
-/* A drawer above the picture, opened by touching the top edge: the game's menus
-   put buttons in both bottom corners and along the bottom. */
+/* The page's own controls unfold from a tab in the top right corner: the
+   easiest place to reach, and clear of the buttons in the game's menus. */
 footer {
     position: absolute;
     top: 0;
-    left: 50%;
-    transform: translate(-50%, calc(6px - 100%));
+    right: 0;
     display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 1.2rem;
-    padding: .4rem 1.2rem .5rem;
+    min-height: 2.6rem;
     white-space: nowrap;
     background: #000c;
+    border-radius: 0 0 0 .5rem;
     color: var(--pale);
-    opacity: 0;
-    transition: opacity .2s, transform .2s;
+    font-size: .85rem;
 }
-footer:hover, footer:focus-within,
-footer:has(#retry:not([hidden])), footer:has(#buffering:not([hidden])) { opacity: 1; transform: translate(-50%, 0) }
+#tab { padding: .6rem 1rem; opacity: .75 }
+#controls { display: flex; align-items: center; gap: 1.2rem; padding: 0 1.2rem }
+footer:not(:hover, :has(:focus-visible, #retry:not([hidden]), #buffering:not([hidden]))) #controls {
+    width: 0; padding: 0; overflow: hidden;
+}
+footer:is(:hover, :has(:focus-visible, #retry:not([hidden]), #buffering:not([hidden]))) #tab { display: none }
+[data-captured] + footer #tab { visibility: hidden }
+[data-captured] + footer:not(:hover, :has(#retry:not([hidden]), #buffering:not([hidden]))) { background: none }
 footer button:hover { color: #fff; text-shadow: 0 0 .6em #9cbcff }
 #keys { font-style: italic; color: var(--paper) }
-@media (hover: none) { footer { opacity: 1; transform: translate(-50%, 0) } #keys { display: none } }
-@media (max-width: 680px) { #keys { display: none } footer { gap: .3rem } }
+@media (hover: none) { #tab, #keys { display: none } footer #controls { width: auto !important; padding: 0 1rem !important } }
+@media (max-width: 680px) { #keys { display: none } #controls { gap: .3rem } }
 #saves { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: .2rem 1rem;
     margin-top: .8rem; padding-top: .8rem; border-top: 1px solid currentColor; font-size: .9rem }

@@ -11,7 +11,7 @@ Changes to the browser player:
 - **A Video page that fits a browser**: brightness and texture options only.
 - **Saved games**: the browser is asked to keep them, and the start page imports the
   `save` folder of an existing installation or downloads them as a ZIP.
-- A restyled start page. In the game, touch the top edge for the page's controls.
+- A restyled start page. In the game, point at the top right corner for the page's controls.
 
 ### Co-op (experimental)
 
@@ -67,7 +67,7 @@ Open [127.0.0.1:8080](http://127.0.0.1:8080/). Saves on localhost and the hosted
 
 Click the game to capture the mouse and press **Esc** to release it. If the browser denies capture, move the pointer inside the game to look around. Pause and resume to try capture again.
 
-Use **Fullscreen** in the bar at the top edge, or Alt/Command-Enter, to fill the screen. The picture always follows the window's size and shape. **Escape** skips a scene or pauses. In full screen, Chrome and Edge pass it to the game (hold it to leave full screen); other browsers also leave full screen. Press a button on a standard gamepad to activate it. **F4** saves and **F1** loads.
+Use **Fullscreen** in the top right corner, or Alt/Command-Enter, to fill the screen. The picture always follows the window's size and shape. **Escape** skips a scene or pauses. In full screen, Chrome and Edge pass it to the game (hold it to leave full screen); other browsers also leave full screen. Press a button on a standard gamepad to activate it. **F4** saves and **F1** loads.
 
 Use **Quit** to finish writing saves before closing the tab. The browser stores settings and saves separately for each edition. Keep the same browser profile, address and port to see them again. Clearing site data or ending a private browsing session removes them. Only one tab can play at a time.
 

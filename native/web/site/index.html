@@ -47,6 +47,7 @@
             <button id="download-saves">Download</button>
         </div>
         <p id="message" role="status"></p>
+        <p class="note">In the game, point at the <b>top right corner</b> for full screen, sound and quit. <b>Alt+Enter</b> also fills the screen, and <b>Esc</b> skips scenes.</p>
         <p class="note">Your files stay on this computer, even if the picker says “Upload”. Saves and settings live in this browser.</p>
     </main>
     <section id="player" aria-label="Game" hidden>
@@ -55,13 +56,16 @@
             <div id="notice" role="status" hidden></div>
         </div>
         <footer>
-            <span id="storage" role="status"></span>
-            <button id="retry" hidden>Retry save</button>
-            <span id="buffering" role="status" hidden>Loading game data…</span>
-            <span id="keys">F4 to save · F1 to load</span>
-            <button id="sound">Mute</button>
-            <button id="fullscreen">Fullscreen</button>
-            <button id="quit">Quit</button>
+            <span id="tab" aria-hidden="true">Fullscreen · Sound</span>
+            <div id="controls">
+                <span id="storage" role="status"></span>
+                <button id="retry" hidden>Retry save</button>
+                <span id="buffering" role="status" hidden>Loading game data…</span>
+                <span id="keys">F4 to save · F1 to load</span>
+                <button id="sound">Mute</button>
+                <button id="fullscreen">Fullscreen</button>
+                <button id="quit">Quit</button>
+            </div>
         </footer>
     </section>
     <section id="recovery" aria-labelledby="recovery-title" hidden>

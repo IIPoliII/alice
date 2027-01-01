@@ -258,6 +258,7 @@ function showMode(next) {
         freeLook = false;
         lastPointer = null;
     }
+    view.toggleAttribute('data-captured', document.pointerLockElement === canvas || freeLook);
     notice.hidden = mode !== 'play' || locked || padActive;
     notice.textContent = freeLook ? 'Mouse capture unavailable · Move inside the game to look · Esc to pause'
                                   : 'Click to capture the mouse · Esc to release';
