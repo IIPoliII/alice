@@ -38,6 +38,36 @@ qboolean Sys_StringToAdr(const char *name, netadr_t *address) {
     return qtrue;
 }
 
+// Messages between the two games that do not need a running level.
+static const char toGuest[] = "\xff\xff\xff\xff" "coop ";
+
+static void TellGuest(const char *text) {
+    char message[MAX_QPATH + sizeof(toGuest)];
+    if (!*Cvar_VariableString("coop_code")) return; // not hosting
+    Com_sprintf(message, sizeof(message), "%s%s", toGuest, text);
+    send_to_page(message, strlen(message));
+}
+
+// The partner watches the same movies, and connects as soon as a level starts.
+void Coop_MovieStarted(const char *name) { TellGuest(va("movie %s", name)); }
+void Coop_LevelStarted(void) { TellGuest("level"); }
+
+static void HostSays(const char *text) {
+    if (com_sv_running->integer || !Cvar_VariableIntegerValue("coop_joined")) return;
+    if (!strncmp(text, "movie ", 6)) {
+        // The name comes from another computer: accept nothing but a movie's.
+        const char *name = text + 6;
+        if (strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_.") != strlen(name)) return;
+        Cvar_Set("nextmap", "");
+        CL_Disconnect();
+        UI_ForceMenuOff(qtrue);
+        Cbuf_AddText(va("cinematic %s\n", name));
+    } else if (!strcmp(text, "level") && (cls.state == CA_CINEMATIC || cls.state < CA_CONNECTING)) {
+        SCR_StopCinematic();
+        Cbuf_AddText("connect partner\n");
+    }
+}
+
 EMSCRIPTEN_KEEPALIVE void AliceNetReceive(const unsigned char *data, int length) {
     static byte buffer[MAX_MSGLEN];
     msg_t msg;
@@ -45,6 +75,12 @@ EMSCRIPTEN_KEEPALIVE void AliceNetReceive(const unsigned char *data, int length)
     MSG_Init(&msg, buffer, sizeof(buffer));
     memcpy(buffer, data, length);
     msg.cursize = length;
+    if (length > (int)sizeof(toGuest) - 1 && length < 256 && !memcmp(buffer, toGuest, sizeof(toGuest) - 1)) {
+        char text[256] = "";
+        memcpy(text, buffer + sizeof(toGuest) - 1, length - (sizeof(toGuest) - 1));
+        HostSays(text);
+        return;
+    }
     if (com_sv_running->integer) SV_PacketEvent(Partner(), &msg);
     else CL_PacketEvent(Partner(), &msg);
 }
@@ -81,7 +117,7 @@ static void Coop_Copy(void) { coop_to_page("copy", ""); }
 static void Coop_Resume(void) {
     if (!Playing()) return;
     Cvar_Set("coop_status", "opening");
-    if (sv_maxclients->integer > 1) Cbuf_AddText("forcemenuoff\n");
+    if (sv_maxclients->integer > 1) UI_ForceMenuOff(qtrue);
     else Cbuf_AddText("savegame coop; loadgame coop\n");
 }
 
@@ -110,6 +146,8 @@ static void Coop_Join(void) {
 static void Coop_Shown(void) {
     Cbuf_AddText(*Cvar_VariableString("coop_code")
         ? "widgetcommand CoopTitle activategroup group_host\n"
+        : Cvar_VariableIntegerValue("coop_joined")
+        ? "widgetcommand CoopTitle activategroup group_guest\n"
         : "widgetcommand CoopTitle activategroup group_main\n");
 }
 
@@ -127,6 +165,7 @@ void WebCommandsInit(void) {
     Cvar_Get("coop_status", "", 0);
     Cvar_Get("coop_code", "", 0);
     Cvar_Get("coop_entry", "", 0);
+    Cvar_Get("coop_joined", "0", 0);
     Cmd_AddCommand("coop_host", Coop_Host);
     Cmd_AddCommand("coop_copy", Coop_Copy);
     Cmd_AddCommand("coop_resume", Coop_Resume);

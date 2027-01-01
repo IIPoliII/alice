@@ -327,7 +327,7 @@ and a fallen player gets back up beside the one still standing.
  
  			gi.UpdateLoadingScreen();
  			// call the precache scripts
-@@ -813,12 +873,29 @@
+@@ -813,12 +873,35 @@
  
  /*
  =================
@@ -345,9 +345,15 @@ and a fallen player gets back up beside the one still standing.
 +		return;
 +	}
 +
-+	if ( level.cinematic || ( partner->origin - host->origin ).length() > 1500 ) {
++	if ( !level.cinematic != !partner->watchingScene ) {
++		partner->WatchScene( level.cinematic );
++	}
++
++	if ( level.cinematic ) {
 +		partner->setOrigin( host->origin );
 +		partner->velocity = vec_zero;
++	} else if ( ( partner->origin - host->origin ).length() > 1500 ) {
++		partner->StandBeside( host );
 +	}
 +}
 +
@@ -357,7 +363,7 @@ and a fallen player gets back up beside the one still standing.
  
  	// calc the player views now that all pushing
  	// and damage has been added
-@@ -828,12 +905,15 @@
+@@ -828,12 +911,15 @@
  			continue;
  		}
  
@@ -373,7 +379,7 @@ and a fallen player gets back up beside the one still standing.
  }
  
  void G_MoveClientToIntermission( Entity *ent ) {
-@@ -1127,12 +1207,15 @@
+@@ -1127,12 +1213,15 @@
  		} else {
  			Player *player;
  
@@ -596,19 +602,59 @@ and a fallen player gets back up beside the one still standing.
  		if ( quake_distance > dist ) {
 --- a/fgame/player.cpp
 +++ b/fgame/player.cpp
-@@ -3031,14 +3031,42 @@
+@@ -3029,16 +3029,82 @@
+ 
+ 	head_target = NULL;
  	right_arm_target = NULL;
  
  	// blend stuff
  	damage_blend = vec_zero;
- }
- 
++	watchingScene = qfalse;
++}
++
++// Next to another player: on firm ground, with nothing in between, else on their spot.
 +void Player::StandBeside( Entity *other ) {
-+	setOrigin( other->origin );
++	static const float turns[] = { 90, -90, 135, -135, 180, 45, -45, 0 };
++	Entity *host = g_entities[0].entity; // owns the partner: traces pass through both
++	const Vector from = other->origin + Vector( 0, 0, STEPSIZE ); // clear of a slope
++	Vector spot = other->origin;
++
++	for ( int i = 0; i < (int)( sizeof( turns ) / sizeof( turns[0] ) ); i++ ) {
++		const float yaw = DEG2RAD( other->angles[YAW] + turns[i] );
++		const Vector side = from + Vector( cos( yaw ), sin( yaw ), 0 ) * 48;
++		trace_t trace = G_Trace( from, mins, maxs, side, host, MASK_PLAYERSOLID, qtrue, "StandBeside" );
++		if ( trace.startsolid || trace.fraction < 1 ) {
++			continue;
++		}
++		trace = G_Trace( side, mins, maxs, side - Vector( 0, 0, 40 + STEPSIZE ), host, MASK_PLAYERSOLID, qtrue, "StandBeside" );
++		if ( trace.startsolid || trace.fraction == 1 ) {
++			continue;
++		}
++		spot = trace.endpos;
++		break;
++	}
++
++	setOrigin( spot );
 +	origin.copyTo( edict->s.origin2 );
 +	velocity = vec_zero;
 +	setAngles( other->angles );
 +	SetViewAngles( other->angles );
++}
++
++// Scenes only direct the host. A partner sees them through the same cameras,
++// from the host's position so that the scene is sent to them, and out of sight.
++void Player::WatchScene( qboolean watch ) {
++	Event *ev = new Event( "hideweapon" );
++
++	watchingScene = watch;
++	if ( watch ) {
++		hideModel();
++	} else {
++		showModel();
++		StandBeside( g_entities[0].entity );
++	}
++	ev->AddInteger( watch );
++	ProcessEvent( ev );
 +}
 +
 +// Get a fallen player back up next to the one still standing.
@@ -622,8 +668,8 @@ and a fallen player gets back up beside the one still standing.
 +	StandBeside( partner );
 +	health = 25;
 +	mana = will;
-+}
-+
+ }
+ 
  void Player::ChooseSpawnPoint( void ) {
  	str thread;
 +
@@ -639,7 +685,7 @@ and a fallen player gets back up beside the one still standing.
  	setOrigin( origin + "0 0 1" );
  	origin.copyTo( edict->s.origin2 );
  	edict->s.renderfx |= RF_FRAMELERP;
-@@ -3114,13 +3142,16 @@
+@@ -3114,13 +3180,16 @@
  	angles.z = 0;
  	setAngles( angles );
  
@@ -657,7 +703,7 @@ and a fallen player gets back up beside the one still standing.
  	// Stop targeting monsters
  
  	if ( right_arm_target ) {
-@@ -8106,13 +8137,19 @@
+@@ -8106,13 +8175,19 @@
  			reticle2->ProcessEvent( EV_Remove );
  			reticle2 = NULL;
  		}
@@ -680,7 +726,7 @@ and a fallen player gets back up beside the one still standing.
  	client->cmd_angles[1] = SHORT2ANGLE( current_ucmd->angles[1] );
 --- a/fgame/player.h
 +++ b/fgame/player.h
-@@ -331,12 +331,14 @@
+@@ -331,12 +331,16 @@
  	void         UpdateJumpingReticle( void );
  	void         InitWorldEffects( void );
  	void         InitModel( void );
@@ -688,6 +734,8 @@ and a fallen player gets back up beside the one still standing.
  	void         UpdateWeapons( void );
  	void         Loaded( void );
 +	void         StandBeside( Entity *other );
++	void         WatchScene( qboolean watch );
++	qboolean     watchingScene; // a partner leaves the stage to the host
 +	void         Revive( Player *partner );
  	float        CalcRoll( void );
  	void         PlayerShowModel( Event *ev );
@@ -817,6 +865,26 @@ and a fallen player gets back up beside the one still standing.
  		ev->AddString( "splash" );
  		fx->PostEvent( ev, thrown_time[firemodeindex] - 0.5 );
  		fx->PostEvent( EV_Remove, thrown_time[firemodeindex] + 1.3 );
+--- a/qcommon/cl_cin.c
++++ b/qcommon/cl_cin.c
+@@ -1257,12 +1257,17 @@
+             if (!ReadRoQChunk()) { RoQShutdown(); return; }
+         }
+ 		Sys_BeginStreamedFile( cin->iFile, 0x10000 );
+ 		cin->status = FMV_PLAY;
+ 		Com_Printf( "trFMV::play(), playing %s\n", arg );
+ 		cls.state = CA_CINEMATIC;
++#ifdef __EMSCRIPTEN__
++		if ( !cin->setIntroStage ) {
++			Coop_MovieStarted( arg );
++		}
++#endif
+ 		UI_CloseConsole();
+ 		if ( glConfig.hardwareType == GLHW_RAGEPRO || glConfig.maxTextureSize <= 256 || ( s && s[0] == '2' ) ) {
+ 			cin->interlaced = qtrue;
+ 		}
+ 
+ 		S_Update();
 --- a/qcommon/cl_input.c
 +++ b/qcommon/cl_input.c
 @@ -646,17 +646,12 @@
@@ -837,6 +905,48 @@ and a fallen player gets back up beside the one still standing.
  	// check for exceeding cl_maxpackets
  	if ( cl_maxpackets->integer < 15 ) {
  		Cvar_Set( "cl_maxpackets", "15" );
+--- a/qcommon/cl_parse.c
++++ b/qcommon/cl_parse.c
+@@ -429,12 +429,23 @@
+ 
+ 	CL_StartHunkUsers();
+ 	NativeDemoPacket(1);
+ 
+ 	// make sure the game starts
+ 	Cvar_Set( "paused", "0" );
++
++	// Someone else's game: show the loading map and leave the menus, as
++	// CL_MapLoading does for a local one.
++	if ( !com_sv_running->integer ) {
++		extern char sv_worldmapName[ MAX_QPATH ];
++		const char *info = cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SERVERINFO ];
++		Q_strncpyz( sv_worldmapName, Info_ValueForKey( info, "mapname" ), sizeof( sv_worldmapName ) );
++		UI_SetLoadingStage( 0 );
++		UI_ServerLoading();
++		UI_ForceMenuOff( qtrue );
++	}
+ }
+ 
+ /*
+ =====================
+ CL_ParseCommandString
+ 
+--- a/qcommon/client.h
++++ b/qcommon/client.h
+@@ -317,12 +317,13 @@
+ void CL_WritePacket( void );
+ void IN_CenterView (void);
+ void IN_MouseOn( void );
+ void IN_MouseOff( void );
+ void CL_GetMouseState( int *x, int *y, int *buttons );
+ void CL_SetMousePos( int x, int y );
++void Coop_MovieStarted( const char *name ); // native/web/net.c
+ 
+ float CL_KeyState( kbutton_t *key );
+ void CL_Key_ForceCommand( int key, unsigned time );
+ 
+ //
+ // cl_parse.c
 --- a/qcommon/q_shared.h
 +++ b/qcommon/q_shared.h
 @@ -878,12 +878,13 @@
@@ -853,6 +963,26 @@ and a fallen player gets back up beside the one still standing.
  #define BEAM_PERSIST_EFFECT          ( 1 << 2 )
  #define BEAM_SPHERE_EFFECT           ( 1 << 3 )
  #define BEAM_RANDOM_DELAY            ( 1 << 4 )
+--- a/qcommon/sv_client.c
++++ b/qcommon/sv_client.c
+@@ -778,12 +778,17 @@
+ 		startIndex = 0;
+ 	} else {
+ 		// skip past the reserved slots
+ 		startIndex = sv_privateClients->integer;
+ 	}
+ 
++	// The first place belongs to the host, even if a partner is quicker to answer.
++	if ( startIndex < 1 && !com_dedicated->integer && !NET_IsLocalAddress( from ) ) {
++		startIndex = 1;
++	}
++
+ 	newcl = NULL;
+ 	for ( i = startIndex; i < sv_maxclients->integer ; i++ ) {
+ 		cl = &svs.clients[i];
+ 		if (cl->state == CS_FREE) {
+ 			newcl = cl;
+ 			break;
 --- a/renderer/tr_local.h
 +++ b/renderer/tr_local.h
 @@ -1273,12 +1273,14 @@

@@ -249,8 +249,12 @@ function downloadSaves({file, year, error}) {
 }
 
 function showMode(next) {
+    if (next === 'play') played = true;
+    // After the logos or a movie, a guest returns to the lobby.
+    const lobby = next === 'menu' && mode === 'idle' && partner && !hosting && !played;
     mode = next;
     view.dataset.mode = mode;
+    if (lobby) showLobby();
     const locked = document.pointerLockElement === canvas;
     // A scene keeps the mouse, so play resumes after it without another click.
     if (locked && mode === 'menu') document.exitPointerLock();
@@ -301,33 +305,54 @@ const invited = new URLSearchParams(location.search).get('join');
 let partner, code = '', hosting = false, together = false, keepAlive, rejoinTimer;
 // Tells the relay that a returning player is the same one.
 const seat = crypto.randomUUID();
-const rejoinTime = 30000;
+const rejoinTime = 90000;
+// The guest has been in the game, past the lobby.
+let played = false, lobbyTimer;
 
 function command(text) { send('command', {text}); }
 function coopStatus(status) { command('set coop_status "' + status + '"'); }
 function readCode(text) { return text.match(/(?:[?&]join=|^\s*)([a-z0-9]{6})(?![a-z0-9])/i)?.[1].toLowerCase(); }
 
+// The last codes used, so that either player can come back to the same game.
+function rememberedCode(role) {
+    try { return readCode(localStorage.getItem('alice-coop-' + role) || ''); } catch { return undefined; }
+}
+function rememberCode(role, room) {
+    try { localStorage.setItem('alice-coop-' + role, room); } catch { /* storage is off: nothing to come back to */ }
+}
+
+// Where a guest waits until the host starts a game. The engine opens its main
+// menu by itself after an intro or a disconnection: come after it.
+function showLobby() {
+    clearTimeout(lobbyTimer);
+    lobbyTimer = setTimeout(() => {
+        if (partner && !hosting && !played && mode === 'menu') command('forcemenu main; pushmenu coop');
+    }, 500);
+}
+
 function leaveRoom() {
     const socket = partner;
     partner = null;
-    hosting = together = false;
+    hosting = together = played = false;
     code = '';
     clearInterval(keepAlive);
     clearTimeout(rejoinTimer);
     socket?.close(1000);
     send('online', {online: false});
-    command('set coop_code ""');
+    command('set coop_code ""; set coop_joined 0');
 }
 function endRoom(reason) {
     if (together) command(hosting ? 'coop_partner_left' : 'disconnect; forcemenu main');
     leaveRoom();
     coopStatus(reason);
+    if (reason === 'missing') command('widgetcommand CoopTitle activategroup group_join');
 }
 
 function enterRoom(role, room) {
     leaveRoom();
     code = room;
     hosting = role === 'host';
+    rememberCode(role, room);
     send('online', {online: true});
     keepAlive = setInterval(() => {
         if (partner?.readyState === WebSocket.OPEN) partner.send('ping');
@@ -354,6 +379,7 @@ function openRoom(deadline) {
     const settle = () => {
         if (settled || socket !== partner) return;
         settled = true;
+        if (hosting && refusal === 'full' && !together) return openNewRoom();
         if (Date.now() > deadline || refusal === 'full') return endRoom(refusal);
         setTimeout(() => { if (socket === partner) openRoom(deadline); }, 1000);
     };
@@ -365,8 +391,11 @@ function openRoom(deadline) {
             settle();
         } else if (data === 'together') {
             clearTimeout(rejoinTimer);
-            coopStatus(hosting ? 'together' : 'joining');
-            if (!hosting && !together) command('connect partner');
+            coopStatus(hosting ? 'together' : 'joined');
+            if (!hosting && !together) {
+                command('set coop_joined 1; connect partner');
+                showLobby();
+            }
             admitted = together = true;
         } else if (data === 'away' || data === 'alone') {
             // A host back from a drop may be first: the guest lost the same relay.
@@ -379,20 +408,36 @@ function openRoom(deadline) {
         }
     };
     socket.onclose = ({code: reason}) => {
-        // The relay closes normally only when the host has ended the game.
-        if (admitted) deadline = reason === 1000 ? 0 : Date.now() + rejoinTime;
+        if (admitted) deadline = Date.now() + rejoinTime;
+        // The relay closes normally only when the host has left. Wait for them
+        // in the lobby: reloading their page brings them back with this code.
+        if (admitted && reason === 1000 && !hosting) {
+            deadline = Date.now() + 10 * 60000;
+            together = played = false;
+            command('set coop_joined 1; disconnect');
+            coopStatus('waiting');
+            showLobby();
+        }
         settle();
     };
+}
+
+function openNewRoom() {
+    const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+    openRoomAs(Array.from(crypto.getRandomValues(new Uint8Array(6)), n => letters[n % letters.length]).join(''));
+}
+function openRoomAs(room) {
+    enterRoom('host', room);
+    command('set coop_code "' + code.toUpperCase() + '"');
 }
 
 async function coopAction({action, code: typed}) {
     switch (action) {
     case 'host':
         if (!hosting) {
-            const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
-            enterRoom('host', Array.from(crypto.getRandomValues(new Uint8Array(6)),
-                n => letters[n % letters.length]).join(''));
-            command('set coop_code "' + code.toUpperCase() + '"');
+            const room = rememberedCode('host');
+            if (room) openRoomAs(room);
+            else openNewRoom();
         }
         break;
     case 'copy':
@@ -408,6 +453,7 @@ async function coopAction({action, code: typed}) {
         break;
     }
     case 'leave':
+        if (together && !hosting) command('disconnect; forcemenu main');
         leaveRoom();
         coopStatus('');
         break;
@@ -439,6 +485,7 @@ function receive({data}) {
         byId('player').hidden = false;
         canvas.focus();
         requestAnimationFrame(gamepad);
+        if (rememberedCode('join')) command('set coop_entry "' + rememberedCode('join').toUpperCase() + '"');
         if (invited && !relaunch) coopAction({action: 'join', code: invited});
         relaunch = null;
         break;

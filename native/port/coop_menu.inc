@@ -3,7 +3,7 @@
 namespace {
 struct CoopLabels {
     const char *title, *subtitle, *host, *join, *back, *code, *copy, *resume, *fresh, *load, *stop, *type, *enter;
-    const char *waiting, *together, *joining, *missing, *full, *lost, *copied, *opening;
+    const char *waiting, *together, *joining, *missing, *full, *lost, *copied, *opening, *joined, *picks, *leave;
 };
 
 const CoopLabels &CoopText(int language) {
@@ -12,22 +12,26 @@ const CoopLabels &CoopText(int language) {
          "Play this game", "New game", "Load game", "Stop", "Type or paste the code", "Join",
          "Waiting for your partner", "Your partner is here", "Joining the game",
          "No game with this code", "This game is full", "Connection lost",
-         "Link copied", "Opening the game"},
+         "Link copied", "Opening the game",
+         "You joined the game", "The host starts the game", "Leave"},
         {"Koop", "Spielt zusammen als zwei Alices", "Hosten", "Beitreten", "Zur\xfc""ck", "Einladungscode", "Link kopieren",
          "Dieses Spiel", "Neues Spiel", "Spiel laden", "Beenden", "Code eingeben", "Beitreten",
          "Warte auf Mitspieler", "Mitspieler ist da", "Trete bei",
          "Kein Spiel mit diesem Code", "Dieses Spiel ist voll", "Verbindung verloren",
-         "Link kopiert", "Spiel wird ge\xf6""ffnet"},
+         "Link kopiert", "Spiel wird ge\xf6""ffnet",
+         "Ihr seid verbunden", "Der Host startet das Spiel", "Verlassen"},
         {"Co-op", "Jouez ensemble, deux Alice", "H\xe9""berger", "Rejoindre", "Retour", "Code d'invitation", "Copier le lien",
          "Cette partie", "Nouvelle partie", "Charger", "Arr\xeater", "Tapez ou collez le code", "Rejoindre",
          "En attente du partenaire", "Votre partenaire est l\xe0", "Connexion \xe0 la partie",
          "Aucune partie avec ce code", "Cette partie est pleine", "Connexion perdue",
-         "Lien copi\xe9", "Ouverture de la partie"},
+         "Lien copi\xe9", "Ouverture de la partie",
+         "Vous \xeates connect\xe9", "L'h\xf4te lance la partie", "Quitter"},
         {"Co-op", "Jugad juntos, dos Alicias", "Crear", "Unirse", "Volver", "C\xf3""digo", "Copiar enlace",
          "Esta partida", "Nueva partida", "Cargar", "Parar", "Escribe o pega el c\xf3""digo", "Unirse",
          "Esperando al compa\xf1""ero", "Tu compa\xf1""ero est\xe1 aqu\xed", "Entrando en la partida",
          "No hay partida con ese c\xf3""digo", "La partida est\xe1 llena", "Conexi\xf3n perdida",
-         "Enlace copiado", "Abriendo la partida"},
+         "Enlace copiado", "Abriendo la partida",
+         "Te has unido a la partida", "El anfitri\xf3n inicia la partida", "Salir"},
     };
     return labels[language >= 0 && language < MAX_LANGUAGES ? language : 0];
 }
@@ -82,7 +86,8 @@ static std::string CoopLayout(int language) {
     const auto status = [&](int y) {
         const char *states[][2] = {{"waiting", text.waiting}, {"together", text.together},
             {"joining", text.joining}, {"missing", text.missing}, {"full", text.full},
-            {"lost", text.lost}, {"copied", text.copied}, {"opening", text.opening}};
+            {"lost", text.lost}, {"copied", text.copied}, {"opening", text.opening},
+            {"joined", text.picks}};
         string links = "linkcvar coop_status\n";
         for (const auto &state : states) links += string("linkstring ") + state[0] + " \"" + state[1] + "\"\n";
         pane.widget("Label", 62, y, 232, 24, still + links);
@@ -115,6 +120,12 @@ static std::string CoopLayout(int language) {
     entry(172, text.enter, "coop_join");
     status(216);
     pane.button(50, 110, text.back, open + "group_main");
+
+    pane.group = "group_guest";
+    line(150, text.joined, "fontscale 1.2\n");
+    status(184);
+    entry(240, text.leave, "coop_stop; " + open + "group_main");
+    pane.button(50, 110, text.back, "popmenu");
 
     const string backdrop = SettingsBackdrop();
     if (backdrop.empty()) return backdrop;

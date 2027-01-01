@@ -278,7 +278,20 @@ Save the host alone, so solo and co-op games load each other's saves.
  	}
 --- a/qcommon/sv_init.c
 +++ b/qcommon/sv_init.c
-@@ -292,13 +292,15 @@
+@@ -1,10 +1,12 @@
+ #include "server.h"
+ #include "tiki.h"
+ 
+ char		sv_worldmapName[ MAX_QPATH ];
++
++void Coop_LevelStarted( void ); // native/web/net.c
+ char		last_mapname[ MAX_QPATH ];
+ 
+ /*
+ ===============
+ SV_SetConfigstring
+ 
+@@ -292,13 +294,15 @@
  		Q_strncpyz( mapname, server, spawnpos - server + 1 );
  	} else {
  		strcpy( mapname, server );
@@ -294,4 +307,20 @@ Save the host alone, so solo and co-op games load each other's saves.
  
  	Com_Printf ("------ Server Initialization ------\n");
  	Com_Printf ("Server: %s\n",server);
+ 
+@@ -323,12 +327,15 @@
+ 
+ 	CL_UpdateLoadingScreen();
+ 
+ 	// if not running a dedicated server CL_MapLoading will connect the client to the server
+ 	// also print some status stuff
+ 	CL_MapLoading( newmap );
++#ifdef __EMSCRIPTEN__
++	Coop_LevelStarted();
++#endif
+ 
+ 	if ( newmap ) {
+ 		// shut down the existing game if it is running
+ 		SV_ShutdownGameProgs();
+ 		CL_UpdateLoadingScreen();
  
