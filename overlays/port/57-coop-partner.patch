@@ -1,6 +1,24 @@
 Two players in one level: enemies hunt the nearest one, weapons are shared,
 and a fallen player gets back up beside the one still standing.
 
+--- a/cgame/cg_modelanim.c
++++ b/cgame/cg_modelanim.c
+@@ -878,12 +878,15 @@
+ 	}
+ 
+ 	// set skin
+ 	model.skinNum = s1->skinNum;
+ 	model.renderfx |= s1->renderfx;
+ 	model.renderfx2 |= s1->renderfx2;
++	if ( s1->number > 0 && s1->number < cgs.maxclients ) {
++		model.renderfx2 |= RF2_PARTNER;
++	}
+ 	model.customSkin = 0;
+ 	model.hModel = cgs.model_draw[s1->modelindex];
+ 
+ 	for ( i = 0; i < 3; i++ ) {
+ 		model.shaderRGBA[i] = cent->color[i] * 255;
+ 	}
 --- a/fgame/actor.cpp
 +++ b/fgame/actor.cpp
 @@ -2551,13 +2551,13 @@
@@ -819,3 +837,168 @@ and a fallen player gets back up beside the one still standing.
  	// check for exceeding cl_maxpackets
  	if ( cl_maxpackets->integer < 15 ) {
  		Cvar_Set( "cl_maxpackets", "15" );
+--- a/qcommon/q_shared.h
++++ b/qcommon/q_shared.h
+@@ -878,12 +878,13 @@
+ #define  RF2_HIDDEN           (1<<6)
+ #define  RF2_SHOCK            (1<<7)
+ #define  RF2_STEALTH          (1<<9)
+ #define  RF2_RAGE             (1<<10)
+ #define  RF2_QUEEN2           (1<<11)
+ #define  RF2_GRYPHON          (1<<12)
++#define  RF2_PARTNER          (1<<13)     // the second co-op player, in red
+ 
+ #define BEAM_LIGHTNING_EFFECT        ( 1 << 0 )
+ #define BEAM_USEMODEL                ( 1 << 1 )
+ #define BEAM_PERSIST_EFFECT          ( 1 << 2 )
+ #define BEAM_SPHERE_EFFECT           ( 1 << 3 )
+ #define BEAM_RANDOM_DELAY            ( 1 << 4 )
+--- a/renderer/tr_local.h
++++ b/renderer/tr_local.h
+@@ -1273,12 +1273,14 @@
+ //
+ qhandle_t RE_RegisterShader( const char *name );
+ qhandle_t RE_RegisterShaderNoMip( const char *name );
+ qhandle_t RE_RefreshShaderNoMip( const char *name );
+ qhandle_t RE_RefreshStaticShaderNoMip( const char *name, const char *newimage );
+ 
++void R_RegisterPartnerDress( const shader_t *sh, qboolean mipmap, qboolean picmip );
++shader_t *R_PartnerDress( const trRefEntity_t *ent, shader_t *sh );
+ shader_t *R_FindShader( const char *name, int lightmapIndex, int mipRawImage, int picmip, int wrap );
+ shader_t *R_GetShaderByHandle( qhandle_t hShader );
+ void      R_StartupShaders( void );
+ void      R_ShutdownShaders( void );
+ void      R_ShaderList_f( void );
+ void      R_SetupShaders( void );
+--- a/renderer/tr_mesh.c
++++ b/renderer/tr_mesh.c
+@@ -1217,48 +1217,49 @@
+ 
+ 	surface = (skelSurface_t *)( (byte *)skelmodel + skelmodel->ofsSurfaces );
+ 	dsurf = (dtikisurface_t *)( (byte *)tiki + tiki->ofs_surfaces );
+ 	for ( j = 0; j < tiki->num_surfaces; j++ ) {
+ 		if ( ent->e.surfaces[j] & MDL_SURFACE_NODRAW ) {
+ 			surface = (skelSurface_t *)( (byte *)surface + surface->ofsEnd );
+ 			dsurf += 1;
+ 			continue;
+ 		}
+ 
+ 		skinNum = ( ent->e.surfaces[j] & ( MDL_SURFACE_SKINOFFSET_BIT0 | MDL_SURFACE_SKINOFFSET_BIT1 ) ) + ent->e.skinNum;
+ 		if ( ent->e.customShader && !( ent->e.renderfx & RF_CUSTOMSHADERPASS ) ) {
+ 			shader = R_GetShaderByHandle( ent->e.customShader );
+ 		} else if ( ent->e.customSkin > 0 && ent->e.customSkin < tr.numSkins ) {
+ 			skin_t *skin;
+ 
+ 			skin = tr.skins[ent->e.customSkin];
+ 			shader = skin->surfaces[j % skin->numSurfaces]->shader;
+ 		} else if ( skinNum < dsurf->numskins ) {
+ 			shader = tr.shaders[dsurf->hShader[skinNum]];
+ 		} else {
+ 			shader = tr.shaders[dsurf->hShader[0]];
+ 		}
+ 
++		shader = R_PartnerDress( ent, shader );
+ 		surface->ident = SF_SKEL_MESH;
+ 
+ 		// we will add shadows even if the main object isn't visible in the view
+ 
+ 		// stencil shadows can't do personal models unless I polyhedron clip
+ 		if ( !personalModel && r_shadows->integer == 2 && fogNum == 0 && !( ent->e.renderfx & RF_DEPTHHACK ) && ( ent->e.renderfx & RF_SHADOW ) && ( ent->e.renderfx & RF_SHADOW_PRECISE ) && shader->sort == SS_OPAQUE ) {
+ 			R_AddDrawSurf( (void *)surface, tr.shadowShader, 0, qfalse );
+ 		}
+ 
+ 		// projection shadows work fine with personal models
+ 		if ( r_shadows->integer == 3 && fogNum == 0 && ( ent->e.renderfx & RF_SHADOW_PLANE ) && ( ent->e.renderfx & RF_SHADOW_PRECISE ) && shader->sort == SS_OPAQUE ) {
+ 			R_AddDrawSurf( (void *)surface, tr.projectionShadowShader, 0, qfalse );
+ 		}
+ 
+ 		// don't add third_person objects if not viewing through a portal
+ 		if ( !personalModel ) {
+ 			if ( ( ent->e.surfaces[j] & MDL_SURFACE_CROSSFADE_SKINS ) && dsurf->numskins > 1 ) {
+ 				skinNum = ( ent->e.surfaces[j] & MDL_SURFACE_SKINOFFSET_BIT1 ) + ent->e.skinNum;
+ 				R_AddDrawSurf( (void *)surface, tr.shaders[dsurf->hShader[skinNum]], fogNum, qfalse );
+ 				R_AddDrawSurf( (void *)surface, tr.shaders[dsurf->hShader[skinNum + 1]], fogNum, qfalse );
+ 			} else {
+ 				R_AddDrawSurf( (void *)surface, shader, fogNum, qfalse );
+ 			}
+ 		}
+@@ -1636,48 +1637,49 @@
+ 
+ 	surface = (skelSurface_t *)( (byte *)skelmodel + skelmodel->ofsSurfaces );
+ 	dsurf = (dtikisurface_t *)( (byte *)tiki + tiki->ofs_surfaces );
+ 	for ( j = 0; j < tiki->num_surfaces; j++ ) {
+ 		if ( ent->e.surfaces[j] & MDL_SURFACE_NODRAW ) {
+ 			surface = (skelSurface_t *)( (byte *)surface + surface->ofsEnd );
+ 			dsurf++;
+ 			continue;
+ 		}
+ 
+ 		skinNum = ( ent->e.surfaces[j] & ( MDL_SURFACE_SKINOFFSET_BIT0 | MDL_SURFACE_SKINOFFSET_BIT1 ) ) + ent->e.skinNum;
+ 		if ( ent->e.customShader && !( ent->e.renderfx & RF_CUSTOMSHADERPASS ) ) {
+ 			shader = R_GetShaderByHandle( ent->e.customShader );
+ 		} else if ( ent->e.customSkin > 0 && ent->e.customSkin < tr.numSkins ) {
+ 			skin_t *skin;
+ 
+ 			skin = tr.skins[ent->e.customSkin];
+ 			shader = skin->surfaces[j % skin->numSurfaces]->shader;
+ 		} else if ( skinNum < dsurf->numskins ) {
+ 			shader = tr.shaders[dsurf->hShader[skinNum]];
+ 		} else {
+ 			shader = tr.shaders[dsurf->hShader[0]];
+ 		}
+ 
++		shader = R_PartnerDress( ent, shader );
+ 		surface->ident = SF_SKEL_MESH;
+ 
+ 		// we will add shadows even if the main object isn't visible in the view
+ 
+ 		// stencil shadows can't do personal models unless I polyhedron clip
+ 		if ( !personalModel && r_shadows->integer == 2 && fogNum == 0 && !( ent->e.renderfx & RF_DEPTHHACK ) && ( ent->e.renderfx & RF_SHADOW ) && ( ent->e.renderfx & RF_SHADOW_PRECISE ) && shader->sort == SS_OPAQUE ) {
+ 			R_AddDrawSurf( (void *)surface, tr.shadowShader, 0, qfalse );
+ 		}
+ 
+ 		// projection shadows work fine with personal models
+ 		if ( r_shadows->integer == 3 && fogNum == 0 && ( ent->e.renderfx & RF_SHADOW_PLANE ) && ( ent->e.renderfx & RF_SHADOW_PRECISE ) && shader->sort == SS_OPAQUE ) {
+ 			R_AddDrawSurf( (void *)surface, tr.projectionShadowShader, 0, qfalse );
+ 		}
+ 
+ 		// don't add third_person objects if not viewing through a portal
+ 		if ( !personalModel ) {
+ 			if ( ( ent->e.surfaces[j] & MDL_SURFACE_CROSSFADE_SKINS ) && dsurf->numskins > 1 ) {
+ 				skinNum = ( ent->e.surfaces[j] & MDL_SURFACE_SKINOFFSET_BIT1 ) + ent->e.skinNum;
+ 				R_AddDrawSurf( (void *)surface, tr.shaders[dsurf->hShader[skinNum]], fogNum, qfalse );
+ 				R_AddDrawSurf( (void *)surface, tr.shaders[dsurf->hShader[skinNum + 1]], fogNum, qfalse );
+ 			} else {
+ 				R_AddDrawSurf( (void *)surface, shader, fogNum, qfalse );
+ 			}
+ 		}
+--- a/renderer/tr_model.c
++++ b/renderer/tr_model.c
+@@ -98,12 +98,13 @@
+ 				}
+ 				if ( surf->flags & MDL_SURFACE_NOPICMIP ) {
+ 					picmip = qfalse;
+ 				}
+ 				sh = R_FindShader( surf->shader[ j ], LIGHTMAP_NONE, mipmap, picmip, qtrue );
+ 				surf->hShader[ j ] = sh->index;
++				R_RegisterPartnerDress( sh, mipmap, picmip );
+ 			}
+ 		}
+ 	}
+ }
+ 
+ /*
+@@ -816,12 +817,13 @@
+ 							picmip = qtrue;
+ 							if ( surf->flags & MDL_SURFACE_NOPICMIP ) {
+ 								picmip = qfalse;
+ 							}
+ 							sh = R_FindShader( surf->shader[ j ], LIGHTMAP_NONE, mipmap, picmip, qtrue );
+ 							surf->hShader[ j ] = sh->index;
++							R_RegisterPartnerDress( sh, mipmap, picmip );
+ 						}
+ 					}
+ 				}
+ 			}
+ 
+ 			mod->type = MOD_TIKI;

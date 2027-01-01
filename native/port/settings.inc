@@ -117,6 +117,9 @@ static std::string SettingsLayout(const char *name, bool &headZone) {
     headZone = text.find("activategroup group_vf") != std::string::npos;
     Replace(text, "activategroup group_vf", "activategroup group_native");
     Replace(text, "activategroup group_video", "activategroup group_display");
+    // VorpalFix fills this list from its DLL. Left alone, its single 60 fps
+    // entry overwrites the saved limit as soon as the page opens.
+    Replace(text, "\"com_maxfps\"", "\"vf_maxfps\"");
     Replace(text, "ui_setcvars group_game;", "ui_setcvars group_game; apply_restart;");
     return text;
 }

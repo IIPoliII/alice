@@ -208,7 +208,7 @@ On macOS, window sizes are in points. Retina displays render at full pixel densi
 
 To switch modes with a gamepad, pause with Start, use the left stick or D-pad to open **Settings → Video**, toggle **Fullscreen** and choose **Apply**. Press Start to back out.
 
-Fresh profiles use the original PC limit of 85 fps. Set `+set com_maxfps 60` to change the cap or `+set com_maxfps 0` to remove it.
+Fresh profiles are limited to 144 fps (the original PC limit was 85). Set `+set com_maxfps 60` to change the cap or `+set com_maxfps 0` to remove it.
 
 Widescreen is automatic. Try `--size 1920x1080 +set r_mode 0` to use a specific window size. The camera keeps its original vertical framing and shows more of the world at the sides. A 90° horizontal view at 4:3 becomes 106.26° at 16:9. Scripted cameras and zoom use their own angles. The original view stays intact at 4:3.
 
@@ -224,7 +224,7 @@ Fog, cinematics, lightmaps, projected lights and sky textures sample the edge te
 
 Brightness in Settings → Video updates only the game window. The renderer applies the original 256-entry gamma ramp after antialiasing and includes it in captures. Set `+set r_gamma 1` for an identity ramp with the default overbright setting. `+set r_ignorehwgamma 1` keeps the older texture-only path. Neither path changes the system display calibration.
 
-For smoother edges, add `+set r_multisamples 4` (MSAA) or `+set r_ssaa 1.5` (supersampling). Both are optional and can be combined or changed in the console during play. The defaults are `0` and `1`. The port limits MSAA to the GPU's supported sample count and caps each dimension at twice the window size. Large displays may use fewer samples or a smaller scale to keep the scene buffers within 384 MiB. The console reports the resulting settings.
+Edges are smoothed with 8x MSAA and 2x supersampling. On a slower GPU, lower them in **Settings** or with `+set r_multisamples 0` and `+set r_ssaa 1`. The port limits MSAA to the GPU's supported sample count and caps each dimension at twice the window size. Large displays may use fewer samples or a smaller scale to keep the scene buffers within 384 MiB. The console reports the resulting settings.
 
 On fresh profiles, the renderer submits indexed batches (`r_primitives 2`), keeps more geometry at a distance (`r_lodbias -2`, `r_lodCurveError 4096`, `r_subdivisions 1`) and requests vertical sync (`r_swapInterval 1`). Mipmapped textures request 16× anisotropic filtering, capped at the driver maximum. Use `+set r_ext_max_anisotropy 1` to turn it off.
 

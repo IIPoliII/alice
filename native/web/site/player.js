@@ -252,7 +252,8 @@ function showMode(next) {
     mode = next;
     view.dataset.mode = mode;
     const locked = document.pointerLockElement === canvas;
-    if (locked && mode !== 'play') document.exitPointerLock();
+    // A scene keeps the mouse, so play resumes after it without another click.
+    if (locked && mode === 'menu') document.exitPointerLock();
     if (locked || mode !== 'play') {
         freeLook = false;
         lastPointer = null;
@@ -432,6 +433,7 @@ function receive({data}) {
     case 'buffering': byId('buffering').hidden = !data.busy; break;
     case 'ready':
         ready = true;
+        send('resize', pictureSize());
         byId('launcher').hidden = true;
         byId('player').hidden = false;
         canvas.focus();
@@ -466,12 +468,25 @@ function receive({data}) {
 }
 
 let media, relaunch = null;
+// Render at the exact size of the picture on screen, from the menus' own 4:3
+// shape to any wider one.
+function pictureSize() {
+    const sharpness = Math.min(window.devicePixelRatio, 4096 / innerWidth, 4096 / innerHeight);
+    const width = Math.max(640, Math.round(innerWidth * sharpness));
+    return {width, height: Math.max(360, Math.round(Math.min(innerHeight * sharpness, width * 3 / 4)))};
+}
+let resizing;
+window.addEventListener('resize', () => {
+    clearTimeout(resizing);
+    resizing = setTimeout(() => { if (ready) send('resize', pictureSize()); }, 150);
+});
+
 function startWorker(options) {
     worker = new Worker('worker.js');
     worker.onmessage = receive;
     worker.onerror = event => finish(event.message || 'Could not load the game worker.');
     const surface = canvas.transferControlToOffscreen();
-    worker.postMessage({type: 'start', canvas: surface, ...media, ...options}, [surface]);
+    worker.postMessage({type: 'start', canvas: surface, size: pictureSize(), ...media, ...options}, [surface]);
 }
 
 // Settings that choose the game's files need a fresh engine, on a fresh canvas.
@@ -515,8 +530,16 @@ window.addEventListener('beforeunload', event => {
 
 async function fullscreen() {
     canvas.focus();
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await view.requestFullscreen();
+    if (document.fullscreenElement) {
+        leavingFullscreen = true;
+        await document.exitFullscreen();
+    }
+    else {
+        await view.requestFullscreen();
+        // Give Escape to the game, which skips scenes and pauses with it.
+        // Holding it still leaves full screen. Other browsers keep the key.
+        await navigator.keyboard?.lock?.(['Escape']).catch(() => {});
+    }
 }
 byId('fullscreen').hidden = !document.fullscreenEnabled;
 byId('fullscreen').onclick = fullscreen;
@@ -633,11 +656,24 @@ document.addEventListener('pointerlockchange', () => {
     // Browsers consume Escape when releasing pointer lock. Forward one
     // press to open the pause menu unless the game already opened it.
     if (!document.pointerLockElement) releaseInput();
-    if (!document.pointerLockElement && mode === 'play') {
-        send('key', {name: 'Escape', down: true});
-        send('key', {name: 'Escape', down: false});
-    }
+    if (!document.pointerLockElement && mode === 'play') pressEscape();
+    if (!document.pointerLockElement && mode === 'idle') skipScene();
     showMode(mode);
+});
+function pressEscape() {
+    send('key', {name: 'Escape', down: true});
+    send('key', {name: 'Escape', down: false});
+}
+// The browser kept this Escape for itself. Switching to another window ends
+// capture too, and must not skip anything.
+function skipScene() {
+    setTimeout(() => { if (ready && mode === 'idle' && document.hasFocus()) pressEscape(); }, 50);
+}
+let leavingFullscreen = false;
+document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) return;
+    if (!leavingFullscreen && !document.pointerLockElement && mode === 'idle') skipScene();
+    leavingFullscreen = false;
 });
 function captureError() {
     // Keep movement and clicks usable when pointer lock is denied. Try

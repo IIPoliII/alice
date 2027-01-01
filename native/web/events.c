@@ -53,6 +53,23 @@ EMSCRIPTEN_KEEPALIVE void AliceMotion(double x, double y, int relative) {
     }
 }
 
+qboolean CL_SetVidMode(int mode);
+
+// The page's picture area changed: render at its exact size.
+EMSCRIPTEN_KEEPALIVE void AliceResize(int width, int height) {
+    const int old_height = cls.glconfig.vidHeight;
+    const int old_width = AliceUIWidth(cls.glconfig.vidWidth, old_height);
+    int x, y;
+    if (width < 320 || height < 240 || width > 8192 || height > 8192) return;
+    if (cls.glconfig.vidWidth == width && old_height == height) return;
+    g_ValidResolutions[0] = (resolution_t){width, height};
+    CL_GetMouseState(&x, &y, NULL);
+    if (!CL_SetVidMode(0)) return;
+    if (old_width > 0 && old_height > 0)
+        CL_SetMousePos((int)lround((double)x * AliceUIWidth(width, height) / old_width),
+                       (int)lround((double)y * height / old_height));
+}
+
 EMSCRIPTEN_KEEPALIVE void AliceButton(int button, int down) {
     SDL_Event event = {0};
     event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;

@@ -18,7 +18,7 @@ add_custom_command(OUTPUT "${sizes}"
     DEPENDS game client "${reader}" VERBATIM)
 
 target_include_directories(engine PRIVATE web)
-target_sources(alice PRIVATE web/video.c web/gl.c web/events.c web/modules.c web/net.c "${sizes}")
+target_sources(alice PRIVATE web/video.c port/targets.c web/gl.c web/events.c web/modules.c web/net.c "${sizes}")
 target_include_directories(alice PRIVATE web "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(alice PRIVATE game client)
 set_target_properties(alice PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${site}" LINKER_LANGUAGE CXX)

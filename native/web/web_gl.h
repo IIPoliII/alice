@@ -7,6 +7,8 @@ void WebGL_Shutdown(void);
 void WebGL_ActiveTexture(GLenum texture);
 void WebGL_ClientActiveTexture(GLenum texture);
 void WebGL_MultiTexCoord2f(GLenum texture, GLfloat s, GLfloat t);
+void WebGL_ReadPixels(GLint x, GLint y, GLsizei width, GLsizei height,
+                      GLenum format, GLenum type, void *pixels);
 void WebGL_Clear(GLbitfield mask);
 void WebGL_Enable(GLenum cap);
 void WebGL_Disable(GLenum cap);

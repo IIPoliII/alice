@@ -4,6 +4,12 @@
 #include "host.h"
 #include "window_gamma.h"
 #include "targets.h"
+#ifdef __EMSCRIPTEN__
+#include <GLES3/gl3.h>
+static void draw_buffer(GLenum buffer) { glDrawBuffers(1, &buffer); }
+#else
+#define draw_buffer glDrawBuffer
+#endif
 
 typedef struct {
     GLuint id, color, depth;
@@ -33,9 +39,25 @@ static struct {
 } aa;
 
 void Targets_Init(void) {
-    aa.multisamples = ri.Cvar_Get("r_multisamples", "0", CVAR_ARCHIVE);
-    aa.ssaa = ri.Cvar_Get("r_ssaa", "1", CVAR_ARCHIVE);
+    aa.multisamples = ri.Cvar_Get("r_multisamples", "8", CVAR_ARCHIVE);
+    aa.ssaa = ri.Cvar_Get("r_ssaa", "2", CVAR_ARCHIVE);
     if (!r_allowExtensions->integer) return;
+#ifdef __EMSCRIPTEN__
+    // All of this is core in WebGL 2.
+    fb.gen = glGenFramebuffers;
+    fb.remove = glDeleteFramebuffers;
+    fb.bind = glBindFramebuffer;
+    fb.status = glCheckFramebufferStatus;
+    fb.attach = glFramebufferRenderbuffer;
+    fb.gen_rb = glGenRenderbuffers;
+    fb.remove_rb = glDeleteRenderbuffers;
+    fb.bind_rb = glBindRenderbuffer;
+    fb.store = glRenderbufferStorage;
+    fb.store_ms = glRenderbufferStorageMultisample;
+    fb.blit = glBlitFramebuffer;
+    glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &aa.max_size);
+    glGetInternalformativ(GL_RENDERBUFFER, GL_RGBA8, GL_SAMPLES, 1, &aa.max_samples);
+#else
     bool ext = SDL_GL_ExtensionSupported("GL_EXT_framebuffer_object") &&
                SDL_GL_ExtensionSupported("GL_EXT_packed_depth_stencil") &&
                SDL_GL_ExtensionSupported("GL_EXT_framebuffer_blit");
@@ -60,6 +82,7 @@ void Targets_Init(void) {
         glGetIntegerv(GL_MAX_SAMPLES, &aa.max_samples);
     }
 #undef PROC
+#endif
 }
 
 static void destroy(target_t *target) {
@@ -96,7 +119,7 @@ static bool create(target_t *target, int samples) {
     fb.attach(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, target->depth);
     fb.attach(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, target->depth);
     fb.bind_rb(GL_RENDERBUFFER, 0);
-    glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    draw_buffer(GL_COLOR_ATTACHMENT0);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     bool complete = fb.status(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     if (complete && samples) glGetIntegerv(GL_SAMPLES, &aa.samples);
@@ -120,6 +143,9 @@ static void allocate(void) {
         for (int n = samples; ; n = n > 2 ? n / 2 : 0) {
             if (!n && scale == 1) return;
             bool resolve = n && scale > 1;
+#ifdef __EMSCRIPTEN__
+            resolve = n > 0; // The canvas has no alpha, so samples cannot resolve into it.
+#endif
             uint64_t bytes = (uint64_t)aa.scene_width * aa.scene_height *
                              ((n ? n : 1) + resolve) * 8;
             if (bytes <= 384u * 1024u * 1024u && aa.scene_width <= aa.max_size &&
@@ -164,7 +190,9 @@ static bool configure(void) {
 void Targets_DrawBuffer(GLenum buffer) {
     if (aa.active) fb.bind(GL_FRAMEBUFFER, 0);
     aa.active = false;
+#ifndef __EMSCRIPTEN__
     WindowGamma_Begin();
+#endif
     if (buffer == GL_BACK) {
         bool changed = configure();
         if (aa.scene.id) {
@@ -178,7 +206,7 @@ void Targets_DrawBuffer(GLenum buffer) {
 #endif
         if (aa.active) return;
     }
-    glDrawBuffer(buffer);
+    draw_buffer(buffer);
 }
 
 // Round both endpoints instead of rounding the size separately, so two
@@ -205,7 +233,7 @@ void Targets_Scissor(GLint x, GLint y, GLsizei w, GLsizei h) {
 
 static void copy_to_back(GLbitfield mask) {
     int w = aa.scene_width, h = aa.scene_height;
-    glPushAttrib(GL_SCISSOR_BIT);
+    const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
     glDisable(GL_SCISSOR_TEST);
     fb.bind(GL_READ_FRAMEBUFFER, aa.scene.id);
     if (aa.resolve.id) {
@@ -214,11 +242,11 @@ static void copy_to_back(GLbitfield mask) {
         fb.bind(GL_READ_FRAMEBUFFER, aa.resolve.id);
     }
     fb.bind(GL_DRAW_FRAMEBUFFER, 0);
-    glDrawBuffer(GL_BACK);
+    draw_buffer(GL_BACK);
     bool filter = mask == GL_COLOR_BUFFER_BIT && (aa.width != w || aa.height != h);
     fb.blit(0, 0, w, h, 0, 0, aa.width, aa.height, mask, filter ? GL_LINEAR : GL_NEAREST);
     fb.bind(GL_READ_FRAMEBUFFER, 0);
-    glPopAttrib();
+    if (scissor) glEnable(GL_SCISSOR_TEST);
 }
 
 void Targets_Present(void) {
@@ -234,7 +262,11 @@ void Targets_ReadPixels(GLint x, GLint y, GLsizei w, GLsizei h,
                           format == GL_STENCIL_INDEX ? GL_STENCIL_BUFFER_BIT : GL_COLOR_BUFFER_BIT;
         copy_to_back(mask);
     }
+#ifdef __EMSCRIPTEN__
+    WebGL_ReadPixels(x, y, w, h, format, type, pixels);
+#else
     glReadPixels(x, y, w, h, format, type, pixels);
     if (format == GL_RGB && type == GL_UNSIGNED_BYTE) WindowGamma_ReadRGB(pixels, w, h);
+#endif
     if (aa.active) fb.bind(GL_FRAMEBUFFER, aa.scene.id);
 }

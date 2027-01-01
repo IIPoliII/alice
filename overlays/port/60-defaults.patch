@@ -1,0 +1,51 @@
+Start at 144 fps without cinematic black bars.
+
+--- a/cgame/cg_main.c
++++ b/cgame/cg_main.c
+@@ -69,13 +69,13 @@
+ 	r_lerpmodels = cgi.Cvar_Get( "r_lerpmodels", "1", 0 );
+ 	cg_3rd_person = cgi.Cvar_Get( "cg_3rd_person", "1", 0 );
+ 	cg_cameraheight = cgi.Cvar_Get( "cg_cameraheight", "16", CVAR_ARCHIVE );
+ 	cg_cameradist = cgi.Cvar_Get( "cg_cameradist", "128", CVAR_ARCHIVE );
+ 	cg_cameraverticaldisplacement = cgi.Cvar_Get( "cg_cameraverticaldisplacement", "16", CVAR_ARCHIVE );
+ 	cg_camerascale = cgi.Cvar_Get( "cg_camerascale", "0.2", CVAR_ARCHIVE );
+-	cg_letterbox = cgi.Cvar_Get( "cg_letterbox", "1", CVAR_ARCHIVE );
++	cg_letterbox = cgi.Cvar_Get( "cg_letterbox", "0", CVAR_ARCHIVE );
+ 	cg_cameranosolid = cgi.Cvar_Get( "cg_cameranosolid", "0", CVAR_ARCHIVE );
+ 	cg_traceinfo = cgi.Cvar_Get( "cg_traceinfo", "0", CVAR_ARCHIVE );
+ 	cg_debugFootsteps = cgi.Cvar_Get( "cg_debugfootsteps", "0", CVAR_CHEAT );
+ 
+ 	cg_shadows = cgi.Cvar_Get( "cg_shadows", "1", 0 );
+ 	developer = cgi.Cvar_Get( "developer", "0", 0 );
+--- a/qcommon/common.c
++++ b/qcommon/common.c
+@@ -852,13 +852,13 @@
+ 	Cvar_Get( "r_lerpmodels", "1", 0 );
+ 	Cvar_Get( "cg_3rd_person", "1", 0 );
+ 	Cvar_Get( "cg_cameraheight", "16", CVAR_ARCHIVE );
+ 	Cvar_Get( "cg_cameradist", "128", CVAR_ARCHIVE );
+ 	Cvar_Get( "cg_cameraverticaldisplacement", "16", CVAR_ARCHIVE );
+ 	Cvar_Get( "cg_camerascale", "0.2", CVAR_ARCHIVE );
+-	Cvar_Get( "cg_letterbox", "1", CVAR_ARCHIVE );
++	Cvar_Get( "cg_letterbox", "0", CVAR_ARCHIVE );
+ 	Cvar_Get( "ui_consoleHUD", "0", CVAR_ARCHIVE );
+ 	Cvar_Get( "ui_scaleCursor", "1", CVAR_ARCHIVE );
+ 	Cvar_Get( "cg_cameranosolid", "0", CVAR_ARCHIVE );
+ 	Cvar_Get( "cg_traceinfo", "0", CVAR_ARCHIVE );
+ 	Cvar_Get( "cg_debugfootsteps", "0", CVAR_CHEAT );
+ 	Cvar_Get( "cg_shadows", "1", 0 );
+@@ -1292,13 +1292,13 @@
+ 	Cmd_AddCommand ("launchalice2", Com_LaunchAlice2_f);
+ 	Cmd_AddCommand ("changeVectors", MSG_ReportChangeVectors_f );
+ 	Cmd_AddCommand ("writeconfig", Com_WriteConfig_f );
+ 	Cmd_AddCommand ("pause", Com_Pause_f );
+ 
+ 	Cvar_Get( "com_retailData", "0", CVAR_INIT );
+-	com_maxfps = Cvar_Get ("com_maxfps", "85", CVAR_ARCHIVE);
++	com_maxfps = Cvar_Get ("com_maxfps", "144", CVAR_ARCHIVE);
+ 	deathmatch = Cvar_Get ("deathmatch", "0", 0);
+ 	paused = Cvar_Get ("paused", "0", CVAR_ROM);
+ 	fps = Cvar_Get ("fps", "0", CVAR_TEMP);
+ 	com_logfile = Cvar_Get ("logfile", "0", CVAR_TEMP );
+ 
+ 	com_timescale = Cvar_Get ("timescale", "1", CVAR_CHEAT | CVAR_SYSTEMINFO );

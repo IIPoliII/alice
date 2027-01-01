@@ -9,12 +9,12 @@ from session import SCRIPTS, drive, pad_focus, require
 # Coordinates are in the retail menu's 640 by 480 canvas. Each list advances
 # one step, and each checkbox toggles. Read the engine variables back directly.
 ADVANCED = {
-    "r_multisamples": (280, 103, "0", "2"),
-    "r_ssaa": (280, 142, "1", "1.25"),
-    "com_maxfps": (280, 181, "85", "90"),
+    "r_multisamples": (280, 103, "8", "0"),
+    "r_ssaa": (280, 142, "2", "1"),
+    "com_maxfps": (280, 181, "144", "165"),
     "cg_camerascale": (280, 220, "0.2", "0.315"),
     "r_swapInterval": (268, 242, "1", "0"),
-    "cg_letterbox": (268, 265, "1", "0"),
+    "cg_letterbox": (268, 265, "0", "1"),
     "ui_consoleHUD": (268, 288, "0", "1"),
     "ui_originalIntro": (268, 311, "0", "1"),
     "ui_consoleTitle": (268, 334, "0", "1"),

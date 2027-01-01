@@ -3,6 +3,7 @@
 #include "tr_local.h"
 #include "host.h"
 #include "aspect.h"
+#include "targets.h"
 #include <emscripten.h>
 #include <emscripten/html5_webgl.h>
 
@@ -31,6 +32,7 @@ void GLimp_Init(void) {
     GLimp_ChangeMode(DisplayModes());
     Cvar_Set("r_fullscreen", "0");
     WebGL_Init();
+    Targets_Init();
     InitFiltering(emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(),
                                                    "EXT_texture_filter_anisotropic"));
     glConfig.driverType = GLDRV_ICD;
@@ -54,8 +56,12 @@ void GLimp_Init(void) {
            glConfig.vidWidth, glConfig.vidHeight);
 }
 
-void GLimp_EndFrame(void) { CaptureFrame(); }
+void GLimp_EndFrame(void) {
+    Targets_Present();
+    CaptureFrame();
+}
 void GLimp_Shutdown(void) {
+    Targets_Shutdown();
     WebGL_Shutdown();
     qglActiveTextureARB = NULL;
     qglClientActiveTextureARB = NULL;
@@ -65,12 +71,9 @@ void GLimp_Shutdown(void) {
 
 // Leave software gamma correction to the renderer.
 void GLimp_SetGamma(byte red[256], byte green[256], byte blue[256]) {}
-void Targets_DrawBuffer(GLenum buffer) {}
-void Targets_Viewport(GLint x, GLint y, GLsizei w, GLsizei h) { glViewport(x, y, w, h); }
-void Targets_Scissor(GLint x, GLint y, GLsizei w, GLsizei h) { glScissor(x, y, w, h); }
 
-void Targets_ReadPixels(GLint x, GLint y, GLsizei w, GLsizei h,
-                        GLenum format, GLenum type, void *pixels) {
+void WebGL_ReadPixels(GLint x, GLint y, GLsizei w, GLsizei h,
+                      GLenum format, GLenum type, void *pixels) {
     // WebGL permits RGBA readback. Save thumbnails need tightly packed RGB.
     if (format == GL_RGB && type == GL_UNSIGNED_BYTE) {
         size_t count = (size_t)w * h;

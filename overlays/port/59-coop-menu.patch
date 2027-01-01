@@ -1,4 +1,4 @@
-Add the co-op menu to the browser player.
+Add the co-op menu to the browser player, and the red dress of the second player.
 
 --- a/common/uilayout.cpp
 +++ b/common/uilayout.cpp
@@ -66,7 +66,7 @@ Add the co-op menu to the browser player.
  int         idleCount = sizeof( idles ) / sizeof( idles[0] );
 --- a/renderer/tr_image.c
 +++ b/renderer/tr_image.c
-@@ -1079,12 +1079,14 @@
+@@ -1079,12 +1079,15 @@
  		}
  	}
  
@@ -74,6 +74,7 @@ Add the co-op menu to the browser player.
  }
  
 +#include "lettering.inc"
++#include "partner_dress.inc"
 +
  /*
  =================
@@ -81,7 +82,7 @@ Add the co-op menu to the browser player.
  
  Loads any of the supported image types into a cannonical
  32 bit format.
-@@ -1107,13 +1109,15 @@
+@@ -1107,13 +1110,18 @@
  
  	len = strlen(name);
  	if (len<5) {
@@ -89,6 +90,9 @@ Add the co-op menu to the browser player.
  	}
  
 -	if ( !Q_stricmp( name+len-4, ".tga" ) ) {
++	if ( PartnerDress_Load( name, pic, width, height, hasAlpha ) ) {
++		return;
++	}
 +	if ( Lettering_Load( name, pic, width, height ) ) {
 +		*hasAlpha = qtrue;
 +	} else if ( !Q_stricmp( name+len-4, ".tga" ) ) {

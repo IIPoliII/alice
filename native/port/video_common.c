@@ -70,6 +70,9 @@ int DisplayModes(void) {
     add_mode(1440, 900);
     add_mode(1920, 1080);
     add_mode(1280, 720);
+#ifdef __EMSCRIPTEN__
+    return 0; // The page decides the size, whatever an older profile says.
+#endif
     int index = r_mode->integer;
     if (index < 0 || index >= g_NumValidRes) {
         // The old renderer used -1 for the custom size. Keep the actual

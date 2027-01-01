@@ -42,8 +42,7 @@ int Sys_Milliseconds(void) { return step_ms ? replay_ms : (int)(SDL_GetTicks() &
 
 void Sys_PaceFrame(int limit) {
 #ifdef __EMSCRIPTEN__
-    // The worker is scheduled by the browser, never sleep inside Com_Frame.
-    return;
+    return; // The browser schedules the worker, which skips frames over the limit.
 #else
     static AliceFrameClock clock;
     if (step_ms) return;

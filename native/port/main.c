@@ -111,12 +111,23 @@ static void run_frame(int frame) {
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-EMSCRIPTEN_KEEPALIVE int AliceFrame(void) {
-    static int frame;
-    run_frame(++frame);
+static int frame_mode(void) {
     if (in_guimouse || UI_MenuUp() || UI_TitleMenuActive()) return 1;
     if (cls.state == CA_ACTIVE && cl.snap.valid && !cl.snap.ps.stats[STAT_CINEMATIC]) return 2;
     return 0;
+}
+
+EMSCRIPTEN_KEEPALIVE int AliceFrame(void) {
+    static int frame, mode;
+    static double next;
+    // Skip refreshes above the limit. A quarter frame of slack keeps every
+    // refresh of a screen that runs at the limit itself.
+    const int limit = Cvar_VariableIntegerValue("com_maxfps");
+    const double now = emscripten_get_now(), period = limit > 0 ? 1000.0 / limit : 0;
+    if (now < next - period / 4) return mode;
+    next = fmax(next, now - period) + period;
+    run_frame(++frame);
+    return mode = frame_mode();
 }
 #endif
 

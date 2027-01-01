@@ -28,14 +28,14 @@ function hasLanguage(language, names) {
         (name.startsWith('base/loc/' + pack[1] + '/') && !name.includes('VorpalFix')));
 }
 
-function startupArguments(FS, profiles, year, blobs, chosen) {
+function startupArguments(FS, profiles, year, blobs, chosen, size) {
     const path = profiles + '/' + year + '/base/config.cfg';
     const config = FS.analyzePath(path).exists ? FS.readFile(path, {encoding: 'utf8'}) : '';
     let language = chosen || savedLanguage(config);
     if (!hasLanguage(language, blobs.map(blob => blob.name))) language = 'en';
 
     // One config file for every language, so settings follow the player.
-    const args = ['--language', language, '+set', 'config', 'config.cfg'];
+    const args = ['--language', language, '--size', size.width + 'x' + size.height, '+set', 'config', 'config.cfg'];
     if (savedValue(config, 'fs_remasteredModels') === '0') args.push('+set', 'fs_remasteredModels', '0');
     return args;
 }

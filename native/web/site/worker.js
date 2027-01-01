@@ -135,7 +135,7 @@ async function initialize({canvas, blobs, streaming = false}) {
 async function start(data) {
     const blobs = await initialize(data);
     const status = game.callMain(['--data', '/game', '--user-dir', profiles,
-        ...startupArguments(game.FS, profiles, year, blobs || [], data.language)]);
+        ...startupArguments(game.FS, profiles, year, blobs || [], data.language, data.size)]);
     if (status) throw Error('Game startup failed.');
     postMessage({type: 'ready'});
     if (data.relaunch?.resume) game.ccall('AliceCommand', null, ['string'], ['forcemenu main; wait 1500; loadgame relaunch']);
@@ -232,6 +232,7 @@ onmessage = ({data}) => {
             game.ccall('AliceKey', null, ['string', 'number', 'number', 'number'],
                 [data.name, data.down, data.repeat, data.text]);
             break;
+        case 'resize': game._AliceResize(data.width, data.height); break;
         case 'motion': game._AliceMotion(data.x, data.y, data.relative); break;
         case 'button': game._AliceButton(data.button, data.down); break;
         case 'wheel': game._AliceWheel(data.y); break;
