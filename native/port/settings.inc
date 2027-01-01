@@ -64,7 +64,7 @@ struct SettingsPane {
     void page(const char *name, const char *apply, const char *cancel) {
         const string back = "; widgetcommand TitleBar activategroup group_main";
         group = name;
-        button(50, 110, apply, "ui_setcvars " + group + back);
+        button(50, 110, apply, "ui_setcvars " + group + "; apply_restart" + back);
         button(184, 116, cancel, "ui_restorecvars " + group + back);
     }
     // A button of the main settings screen that opens a page.
@@ -91,7 +91,7 @@ struct SettingsPane {
     // One-line rows, for the page that holds every port option.
     void choice(int y, const char *title, const char *cvar, const string &items) {
         label(y, title);
-        widget("List", 208, y + 1, 102, 20,
+        widget("List", 206, y + 1, 86, 20,
                string("fontjustify center top\nlinkcvar ") + cvar + "\n" + items);
     }
     void slider(int y, const char *title, const char *cvar, const char *range) {
@@ -117,6 +117,7 @@ static std::string SettingsLayout(const char *name, bool &headZone) {
     headZone = text.find("activategroup group_vf") != std::string::npos;
     Replace(text, "activategroup group_vf", "activategroup group_native");
     Replace(text, "activategroup group_video", "activategroup group_display");
+    Replace(text, "ui_setcvars group_game;", "ui_setcvars group_game; apply_restart;");
     return text;
 }
 
@@ -125,7 +126,7 @@ static std::string NativeSettings(int language, bool headZone) {
         const char *more, *pad, *apply, *cancel, *off, *on;
         const char *fps, *smoothing, *sync, *letterbox, *hud, *logos, *title, *cursor;
         const char *prompts, *icons, *swap, *look, *invert, *deadzone, *gyro, *motion, *calibrate;
-        const char *language, *models, *samples, *scaling, *anisotropy, *restart;
+        const char *language, *models, *samples, *scaling, *anisotropy;
         const char *brightness, *detail, *detailTextures;
     };
     static const Labels labels[MAX_LANGUAGES] = {
@@ -134,44 +135,42 @@ static std::string NativeSettings(int language, bool headZone) {
          "Console HUD", "Studio logos", "Console title", "Scale cursor",
          "Show prompts", "Button icons", "Swap A/B and X/Y", "Look speed",
          "Invert stick Y", "Stick dead zone", "Gyro aiming", "Gyro speed", "Calibrate gyro",
-         "Language *", "Remastered models *", "MSAA", "Supersampling", "Anisotropic filter",
-         "* Applies after a restart",
+         "Language", "New models", "MSAA", "Supersampling", "Anisotropic filter",
          "Brightness", "Texture detail", "Detail textures"},
         {"Erweitert", "Gamepad", "OK", "Abbruch", "Aus", "An",
          "FPS-Limit", "Kameraglaettung", "VSync", "Kinobalken",
          "Konsolen-HUD", "Studio-Logos", "Konsolentitel", "Zeiger skalieren",
          "Tastenhinweise", "Tastensymbole", "A/B, X/Y tauschen", "Blicktempo",
          "Stick-Y umkehren", "Stick-Totzone", "Gyro-Zielen", "Gyro-Tempo", "Gyro kalibrieren",
-         "Sprache *", "Neue Modelle *", "MSAA", "Supersampling", "Anisotroper Filter",
-         "* Wirkt nach einem Neustart",
+         "Sprache", "Neue Modelle", "MSAA", "Supersampling", "Anisotroper Filter",
          "Helligkeit", "Texturdetails", "Detailtexturen"},
         {"Avance", "Manette", "Valider", "Annuler", "Non", "Oui",
          "Limite IPS", "Lissage camera", "Synchro verticale", "Bandes noires",
          "ATH console", "Logos studios", "Titre console", "Ajuster curseur",
          "Aide manette", "Icones touches", "Inverser A/B, X/Y", "Vitesse de vue",
          "Inverser axe Y", "Zone morte", "Visee gyro", "Vitesse gyro", "Calibrer gyro",
-         "Langue *", "Nouveaux modeles *", "MSAA", "Surechantillonnage", "Filtre anisotrope",
-         "* Apres un redemarrage",
+         "Langue", "Nouveaux modeles", "MSAA", "Surechantillonnage", "Filtre anisotrope",
          "Luminosite", "Detail des textures", "Textures de detail"},
         {"Avanzado", "Mando", "Aceptar", "Cancelar", "No", "Si",
          "Limite de FPS", "Suavizar camara", "Sinc. vertical", "Barras negras",
          "HUD de consola", "Logos de inicio", "Titulo consola", "Escalar cursor",
          "Ayuda del mando", "Iconos de botones", "Cambiar A/B, X/Y", "Velocidad de vista",
          "Invertir eje Y", "Zona muerta", "Apuntar con giro", "Velocidad de giro", "Calibrar giro",
-         "Idioma *", "Modelos nuevos *", "MSAA", "Supermuestreo", "Filtro anisotropico",
-         "* Se aplica al reiniciar",
+         "Idioma", "Modelos nuevos", "MSAA", "Supermuestreo", "Anisotropia",
          "Brillo", "Detalle de texturas", "Texturas de detalle"},
     };
     const Labels &text = labels[language >= 0 && language < MAX_LANGUAGES ? language : 0];
     SettingsPane pane;
     using std::string;
+    // Language joins the original game options, in the gap below Always Run.
+    pane.group = "group_game";
+    pane.choice(238, text.language, "ui_language",
+         "additem 0 English\nadditem 1 Deutsch\nadditem 2 Francais\nadditem 3 Espanol");
     if (!headZone) pane.opener("group_native", 46, text.more);
     pane.page("group_native", text.apply, text.cancel);
     const string onOff = string("additem 0 ") + text.off + "\nadditem 1 " + text.on;
     int y = 72;
     const auto row = [&y]() { const int top = y; y += 22; return top; };
-    pane.choice(row(), text.language, "ui_language",
-         "additem 0 English\nadditem 1 Deutsch\nadditem 2 Francais\nadditem 3 Espanol");
     if (uii.ReadFile("vorpalfix.txt", NULL, 1) > 0 || headZone)
         pane.choice(row(), text.models, "fs_remasteredModels", onOff);
     pane.choice(row(), text.samples, "r_multisamples", string("additem 0 ") + text.off +
@@ -193,7 +192,6 @@ static std::string NativeSettings(int language, bool headZone) {
     if (uii.ReadFile("title_bg.tga", NULL, 1) > 0)
         pane.check(row(), text.title, "ui_consoleTitle");
     pane.check(row(), text.cursor, "ui_scaleCursor");
-    pane.label(354, text.restart);
 
     // Only what means something in a browser: no resolution, colour or texture
     // depth, or fullscreen checkbox (the page has its own fullscreen button).

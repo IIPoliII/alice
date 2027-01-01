@@ -214,7 +214,10 @@ int main(int argc, char **argv) {
     Cvar_Get("ui_language", "0", CVAR_ARCHIVE);
     Cvar_SetValue("ui_language", language);
     PadRegisterSettings();
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+    void WebCommandsInit(void);
+    WebCommandsInit();
+#else
     if (!hidden && !script) PadInit();
 #endif
     RememberMedia();

@@ -80,5 +80,13 @@ const saveStore = (() => {
         });
     }
 
-    return {read, write};
+    async function config(year) {
+        return withDatabase(async database => {
+            const file = await done(database.transaction(store).objectStore(store)
+                .get('/profiles/' + year + '/base/config.cfg'));
+            return file ? new TextDecoder().decode(file.contents) : '';
+        });
+    }
+
+    return {read, write, config};
 })();

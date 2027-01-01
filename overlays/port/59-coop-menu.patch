@@ -1,0 +1,48 @@
+Add the co-op menu to the browser player.
+
+--- a/common/uilayout.cpp
++++ b/common/uilayout.cpp
+@@ -151,12 +151,13 @@
+ 			break;
+ 		}
+ 	}
+ }
+ 
+ #include "settings.inc"
++#include "coop_menu.inc"
+ void UILayout::Load( const char *name ) {
+ 	if ( name ) {
+ 		m_script = new Script;
+ 
+ 		str filename( name );
+ 
+@@ -179,21 +180,29 @@
+ 
+ 		if (uii.ReadFile(filename.c_str(), NULL, 1) <= 0) filename = name;
+         const bool settings = !strcmp(name, "ui/controls.urc");
+         bool headZone = false;
+         std::string layout;
+         if (settings) layout = SettingsLayout(filename.c_str(), headZone);
++        else if (!strcmp(name, "ui/coop.urc")) layout = CoopLayout(g_eLanguage);
+         if (layout.empty()) m_script->LoadFile( filename.c_str() );
+         else m_script->Parse(layout.c_str(), (int)layout.size(), filename.c_str());
+ 		ProcessCommands();
+         if (settings && m_currentContainer) {
+             const std::string pane = NativeSettings(g_eLanguage, headZone);
+             m_script->Parse(pane.c_str(), (int)pane.size(), "native-settings");
+             ProcessCommands();
+             CompleteSettingsOrder(m_currentContainer);
+         }
++#ifdef __EMSCRIPTEN__
++        if (m_currentContainer && !strcmp(name, "ui/main.urc")) {
++            const std::string button = CoopButton(g_eLanguage);
++            m_script->Parse(button.c_str(), (int)button.size(), "coop-button");
++            ProcessCommands();
++        }
++#endif
+         delete m_script;
+ 		m_script = NULL;
+ 	}
+ }
+ 
+ UILayout::UILayout( const char *name ) {

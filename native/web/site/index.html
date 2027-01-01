@@ -11,6 +11,7 @@
     <script defer src="media.js"></script>
     <script defer src="saves.js"></script>
     <script defer src="save-store.js"></script>
+    <script defer src="settings.js"></script>
     <script defer src="player.js"></script>
 </head>
 <body>
@@ -25,6 +26,14 @@
         </div>
         <div id="selection" hidden>
             <p id="edition"></p>
+            <label id="locale" hidden>Language
+                <select id="language">
+                    <option value="en">English</option>
+                    <option value="de">Deutsch</option>
+                    <option value="fr">Français</option>
+                    <option value="es">Español</option>
+                </select>
+            </label>
             <button id="play" class="primary">Play</button>
         </div>
         <input type="file" id="files" webkitdirectory multiple hidden>

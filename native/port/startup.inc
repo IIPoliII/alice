@@ -18,6 +18,9 @@ static void UI_DrawTitleBackground() {
 }
 
 static void LoadStartupMenus() {
+#ifdef __EMSCRIPTEN__
+    new UILayout("ui/coop.urc");
+#endif
     Cvar_Get("ui_originalIntro", "0", CVAR_ARCHIVE);
     if (!Cvar_Get("ui_consoleTitle", "0", CVAR_ARCHIVE)->integer ||
         FS_ReadFileEx("ui/title.urc", NULL, qtrue) > 0 ||

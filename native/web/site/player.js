@@ -9,10 +9,11 @@ const stream = byId('stream');
 const remote = byId('remote');
 const progress = byId('progress');
 const canStream = document.documentElement.hasAttribute('data-stream') && window.crossOriginIsolated;
-const canvas = document.querySelector('canvas');
+let canvas = document.querySelector('canvas');
 const view = byId('screen');
 const sound = byId('sound');
 const notice = byId('notice');
+const language = byId('language');
 const storage = byId('storage');
 const recovery = byId('recovery');
 const result = byId('recovery-status');
@@ -81,6 +82,7 @@ async function selectMedia(read) {
             names.has('base/pak5_mod.pk3') ? '2011 release' : '2000 release';
         edition = names.has('base/pak5_mod.pk3') ? '2011' : '2000';
         await showSaves().catch(() => {});
+        await showLanguages().catch(() => {});
         message('');
     } catch (error) {
         blobs = null;
@@ -141,6 +143,14 @@ async function showSaves() {
     const saves = await saveStore.read(edition);
     byId('save-count').textContent = saves.count === 1 ? '1 saved game' : saves.count + ' saved games';
     downloadButton.disabled = !saves.count;
+}
+// The languages this installation has, on the one the game last used.
+async function showLanguages() {
+    const names = blobs.map(blob => blob.name);
+    for (const option of language.options) option.disabled = !hasLanguage(option.value, names);
+    language.value = savedLanguage(await saveStore.config(edition));
+    if (language.selectedOptions[0]?.disabled !== false) language.value = 'en';
+    byId('locale').hidden = ![...language.options].some(option => option.value !== 'en' && !option.disabled);
 }
 async function savesAction(action) {
     try {
@@ -282,25 +292,97 @@ function gamepad() {
     requestAnimationFrame(gamepad);
 }
 
-// Two players: ?host=room starts a game the other joins with ?join=room.
-// Both pages come from tools/coop_server.js, which relays the game's packets.
-// A co-op game saves apart, so it can never damage the solo saves.
-const query = new URLSearchParams(location.search);
-const room = query.get('host') || query.get('join');
-const coopArguments = query.get('host') ? ['+set', 'sv_maxclients', '2',
-        ...(query.get('map') ? ['+map', query.get('map')] : [])]
-    : query.get('join') ? ['+connect', 'partner'] : [];
-const profiles = query.get('host') ? '/coop' : query.get('join') ? '/coop-guest' : '/profiles';
-let partner;
-function joinRoom() {
-    if (!room) return;
-    const url = new URL('coop', location.href);
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    url.search = new URLSearchParams({room});
-    partner = new WebSocket(url);
-    partner.binaryType = 'arraybuffer';
-    partner.onmessage = event => send('net', {packet: new Uint8Array(event.data)});
+// Two players. The in-game Co-op menu sends these actions; the page owns the
+// connection to the relay (tools/coop_server.js), the invite link and clipboard.
+// A link with ?join=code joins as soon as the game is up.
+const invited = new URLSearchParams(location.search).get('join');
+let partner, code = '', hosting = false;
+
+function command(text) { send('command', {text}); }
+function coopStatus(status) { command('set coop_status "' + status + '"'); }
+function readCode(text) { return text.match(/(?:[?&]join=|^\s*)([a-z0-9]{6})(?![a-z0-9])/i)?.[1].toLowerCase(); }
+
+function leaveRoom() {
+    const socket = partner;
+    partner = null;
+    hosting = false;
+    code = '';
+    socket?.close();
+    send('online', {online: false});
+    command('set coop_code ""');
 }
+
+function enterRoom(role, room) {
+    leaveRoom();
+    code = room;
+    hosting = role === 'host';
+    const url = new URL('coop', location.origin);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.search = new URLSearchParams({[role]: room});
+    const socket = partner = new WebSocket(url);
+    socket.binaryType = 'arraybuffer';
+    send('online', {online: true});
+    let together = false, refusal = 'lost';
+    socket.onmessage = ({data}) => {
+        if (socket !== partner) return;
+        if (typeof data !== 'string') return send('net', {packet: new Uint8Array(data)});
+        if (data === 'missing' || data === 'full') {
+            refusal = data;
+        } else if (data === 'together') {
+            together = true;
+            coopStatus(hosting ? 'together' : 'joining');
+            if (!hosting) command('connect partner');
+        } else if (data === 'alone') {
+            if (together) command('coop_partner_left');
+            together = false;
+            coopStatus('waiting');
+        }
+    };
+    socket.onclose = () => {
+        if (socket !== partner) return;
+        if (together) command(hosting ? 'coop_partner_left' : 'disconnect; forcemenu main');
+        leaveRoom();
+        coopStatus(refusal);
+    };
+}
+
+async function coopAction({action, code: typed}) {
+    switch (action) {
+    case 'host':
+        if (!hosting) {
+            const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+            enterRoom('host', Array.from(crypto.getRandomValues(new Uint8Array(6)),
+                n => letters[n % letters.length]).join(''));
+            command('set coop_code "' + code.toUpperCase() + '"');
+        }
+        break;
+    case 'copy':
+        try {
+            await navigator.clipboard.writeText(location.origin + '/?join=' + code);
+            coopStatus('copied');
+        } catch { prompt('Invite link', location.origin + '/?join=' + code); }
+        break;
+    case 'join': {
+        const room = readCode(typed);
+        if (room) enterRoom('join', room);
+        else coopStatus('missing');
+        break;
+    }
+    case 'leave':
+        leaveRoom();
+        coopStatus('');
+        break;
+    case 'relaunch':
+    case 'relaunch-game':
+        relaunch = {resume: action === 'relaunch-game'};
+        break;
+    }
+}
+// Ctrl+V anywhere in the menus fills in the invite code.
+window.addEventListener('paste', event => {
+    const room = ready && mode === 'menu' && readCode(event.clipboardData.getData('text'));
+    if (room) command('set coop_entry "' + room.toUpperCase() + '"');
+});
 
 function receive({data}) {
     switch (data.type) {
@@ -317,9 +399,11 @@ function receive({data}) {
         byId('player').hidden = false;
         canvas.focus();
         requestAnimationFrame(gamepad);
-        joinRoom();
+        if (invited && !relaunch) coopAction({action: 'join', code: invited});
+        relaunch = null;
         break;
     case 'net': if (partner?.readyState === WebSocket.OPEN) partner.send(data.packet); break;
+    case 'coop': coopAction(data); break;
     case 'size': canvas.style.setProperty('--ratio', data.width / data.height); break;
     case 'mode': showMode(data.mode); break;
     case 'no-pad':
@@ -337,26 +421,45 @@ function receive({data}) {
     case 'recovery': recover(); break;
     case 'export': downloadSaves(data); break;
     case 'error': finish(data.message); break;
-    case 'quit': finish(); break;
+    case 'quit': relaunch ? restart() : finish(); break;
     }
+}
+
+let media, relaunch = null;
+function startWorker(options) {
+    worker = new Worker('worker.js');
+    worker.onmessage = receive;
+    worker.onerror = event => finish(event.message || 'Could not load the game worker.');
+    const surface = canvas.transferControlToOffscreen();
+    worker.postMessage({type: 'start', canvas: surface, ...media, ...options}, [surface]);
+}
+
+// Settings that choose the game's files need a fresh engine, on a fresh canvas.
+function restart() {
+    releaseInput();
+    ready = saving = false;
+    leaveRoom();
+    worker.terminate();
+    const fresh = canvas.cloneNode();
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+    listenToCanvas();
+    try { startWorker({relaunch}); }
+    catch (error) { finish(error.message); }
 }
 
 play.onclick = stream.onclick = () => {
     const streaming = !blobs && canStream;
     if (!streaming && !blobs) return;
-    play.disabled = stream.disabled = chooseArchive.disabled = choose.disabled = true;
+    play.disabled = stream.disabled = chooseArchive.disabled = choose.disabled = language.disabled = true;
     message(streaming ? 'Connecting…' : 'Opening game files…');
     // Ask the browser not to evict saved games when disk space runs low.
     navigator.storage?.persist?.().catch(() => {});
     openAudio();
-    try {
-        worker = new Worker('worker.js');
-        worker.onmessage = receive;
-        worker.onerror = event => finish(event.message || 'Could not load the game worker.');
-        const surface = canvas.transferControlToOffscreen();
-        worker.postMessage({type: 'start', canvas: surface, blobs, streaming, coop: coopArguments, profiles}, [surface]);
-        blobs = null;
-    } catch (error) { finish(error.message); }
+    media = {blobs, streaming, guest: !!invited};
+    try { startWorker({language: streaming ? 'en' : language.value}); }
+    catch (error) { finish(error.message); }
+    blobs = null;
 };
 byId('quit').onclick = () => {
     byId('quit').disabled = true;
@@ -420,7 +523,8 @@ function keyboard(event) {
         releaseInput();
         return;
     }
-    event.preventDefault();
+    // Leave Ctrl+V to the browser: it becomes the paste event above.
+    if (!(event.ctrlKey && event.code === 'KeyV')) event.preventDefault();
     if (event.repeat && !heldKeys.has(event.code)) return;
     const name = keys[event.code] || event.code.replace(/^(Key|Digit)/, '');
     heldKeys.set(event.code, name);
@@ -429,7 +533,6 @@ function keyboard(event) {
 }
 window.addEventListener('keydown', keyboard);
 window.addEventListener('keyup', keyboard);
-canvas.addEventListener('blur', releaseInput);
 function updateFocus(event) {
     if (!ready) return;
     const focus = event.type !== 'blur' && !document.hidden && document.hasFocus();
@@ -440,11 +543,6 @@ window.addEventListener('blur', updateFocus);
 window.addEventListener('focus', updateFocus);
 document.addEventListener('visibilitychange', updateFocus);
 
-canvas.oncontextmenu = event => event.preventDefault();
-canvas.onwheel = event => {
-    event.preventDefault();
-    send('wheel', {y: -event.deltaY / (event.deltaMode === 0 ? 100 : 1)});
-};
 function move(event) {
     if (document.pointerLockElement === canvas) {
         send('motion', {relative: true, x: event.movementX, y: event.movementY});
@@ -463,21 +561,30 @@ function move(event) {
                         y: (event.clientY - rect.top) / rect.height});
     }
 }
-canvas.onmousemove = move;
-canvas.onmouseleave = () => { lastPointer = null; };
-canvas.onmousedown = event => {
-    event.preventDefault();
-    canvas.focus();
-    padActive = false;
-    if (mode === 'play' && !freeLook && !document.pointerLockElement) {
-        if (!canvas.requestPointerLock) return captureError();
-        canvas.requestPointerLock()?.catch(captureError);
-        return;
-    }
-    move(event);
-    heldButtons.add(event.button + 1);
-    send('button', {button: event.button + 1, down: true});
-};
+function listenToCanvas() {
+    canvas.addEventListener('blur', releaseInput);
+    canvas.oncontextmenu = event => event.preventDefault();
+    canvas.onwheel = event => {
+        event.preventDefault();
+        send('wheel', {y: -event.deltaY / (event.deltaMode === 0 ? 100 : 1)});
+    };
+    canvas.onmousemove = move;
+    canvas.onmouseleave = () => { lastPointer = null; };
+    canvas.onmousedown = event => {
+        event.preventDefault();
+        canvas.focus();
+        padActive = false;
+        if (mode === 'play' && !freeLook && !document.pointerLockElement) {
+            if (!canvas.requestPointerLock) return captureError();
+            canvas.requestPointerLock()?.catch(captureError);
+            return;
+        }
+        move(event);
+        heldButtons.add(event.button + 1);
+        send('button', {button: event.button + 1, down: true});
+    };
+}
+listenToCanvas();
 window.addEventListener('mouseup', event => {
     if (heldButtons.delete(event.button + 1)) send('button', {button: event.button + 1, down: false});
 });

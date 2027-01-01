@@ -1,8 +1,318 @@
-Keep a partner with the host and on their feet.
+Two players in one level: enemies hunt the nearest one, weapons are shared,
+and a fallen player gets back up beside the one still standing.
 
+--- a/fgame/actor.cpp
++++ b/fgame/actor.cpp
+@@ -2551,13 +2551,13 @@
+ }
+ 
+ void Actor::LadybugCheckReload( Event *ev ) {
+ 	Event *event;
+ 
+ 	if ( !GetActorFlag( ACTOR_FLAG_HAS_THING1 ) ) {
+-		if ( CanSee( g_entities[0].entity ) )
++		if ( CanSee( G_NearestPlayer( origin ) ) )
+ 			return;
+ 
+ 		event = new Event( EV_AttachModel );
+ 		event->AddString( "w_acorn.tik" );
+ 		event->AddString( "tag_weapon" );
+ 		event->AddFloat( 1 );
+@@ -3853,13 +3853,13 @@
+ //***********************************************************************************************
+ 
+ void Actor::FindEnemy( void ) {
+ 	Entity *player;
+ 
+ 	// don't target while player is not in the game or he's in notarget
+-	player = g_entities[0].entity;
++	player = G_NearestPlayer( origin );
+ 	if ( !player || ( player->flags & FL_NOTARGET ) ) {
+ 		return;
+ 	}
+ 
+ 	if ( !GetActorFlag( ACTOR_FLAG_ATTACK_ACTORS ) ) {
+ 		if ( Hates( player ) && ( ( last_enemy_sight_time && ( last_enemy_sight_time + 3 > level.time ) && CanSee( player ) ) || CanReallySee( player ) ) )
+@@ -7290,12 +7290,13 @@
+ 	}
+ 
+ 	// process the list in reverse order in case SleepList is changed
+ 	n = SleepList.NumObjects();
+ 	for ( i = n; i > 0; i-- ) {
+ 		ent = SleepList.ObjectAt( i );
++		player = G_NearestPlayer( ent->origin );
+ 
+ 		if ( gi.inPVS( player->centroid, ent->centroid ) ) {
+ 			if ( !ent->currentEnemy && ent->Hates( player ) && !ent->IsBlind() && ent->CanReallySee( player ) ) {
+ 				ent->Stimuli( STIMULI_SIGHT, player );
+ 			} else {
+ 				if ( world->farplane_distance == 0 || Distance( player->centroid, ent->centroid ) < world->farplane_distance )
+@@ -7687,13 +7688,13 @@
+ 
+ 	if ( condition.numParms() == 2 )
+ 		height = atof( condition.getParm( 2 ) );
+ 	else
+ 		height = 0;
+ 
+-	player = g_entities[0].entity;
++	player = G_NearestPlayer( origin );
+ 
+ 	return EntityInRange( player, range, -height, height );
+ }
+ 
+ qboolean Actor::checkmovingactorrange( Conditional &condition ) {
+ 	float      range;
+@@ -10209,13 +10210,13 @@
+ 
+ 		if ( ( mode == ACTOR_MODE_AI || mode == ACTOR_MODE_IDLE ) && !currentEnemy && !GetActorFlag( ACTOR_FLAG_INVESTIGATING ) && next_try_sleep_time < level.time ) {
+ 			Entity *player;
+ 
+ 			next_try_sleep_time = level.time + 1.0;
+ 
+-			player = g_entities[0].entity;
++			player = G_NearestPlayer( origin );
+ 
+ 			if ( mode == ACTOR_MODE_IDLE && player && !( player->flags & FL_NOTARGET ) && gi.inPVS( player->centroid, centroid ) &&
+ 				( world->farplane_distance == 0 || Distance( player->centroid, centroid ) < world->farplane_distance ) )
+ 				last_time_active = level.time;
+ 
+ 			if ( !level.ai_on )
+--- a/fgame/behavior.cpp
++++ b/fgame/behavior.cpp
+@@ -2567,13 +2567,13 @@
+ 
+ qboolean FlyCloseToPlayer::Evaluate( Actor &self ) {
+ 	Vector  goal;
+ 	Entity *player;
+ 
+ 
+-	player = g_entities[0].entity;
++	player = G_NearestPlayer( self.origin );
+ 
+ 
+ 	if ( !self.IsEntityAlive( player ) )
+ 		return qfalse;
+ 
+ 	if ( next_goal_time <= level.time ) {
+--- a/fgame/bubbles.cpp
++++ b/fgame/bubbles.cpp
+@@ -20,24 +20,24 @@
+ }
+ 
+ void bubbles::Touch( Event *ev ) {
+ 	Entity *other;
+ 
+ 	other = ev->GetEntity( 1 );
+-	if ( other == g_entities[0].entity ) {
++	if ( other && other->isSubclassOf( Player ) ) {
+ 		( (Player *)other )->ResetDrownTime();
+ 	}
+ }
+ 
+ CLASS_DECLARATION( Projectile, bubbles, NULL ) {
+ 	{ NULL, NULL }
+ };
+ void bubbles::Think( void ) {
+ 	Player *player;
+ 
+-	player = (Player *)g_entities[0].entity;
++	player = (Player *)G_NearestPlayer( origin );
+ 	if ( player && IsTouching( player ) ) {
+ 		player->ResetDrownTime();
+ 	}
+ 
+ 	Projectile::Think();
+ }
+--- a/fgame/demondice.cpp
++++ b/fgame/demondice.cpp
+@@ -73,13 +73,13 @@
+ 	Player   *player;
+ 	Item     *item;
+ 	Entity   *target;
+ 	trace_t   trace;
+ 	int       i;
+ 
+-	player = (Player *)g_entities[0].entity;
++	player = (Player *)( owner ? (Entity *)owner : g_entities[0].entity );
+ 	if ( player->GetMana() <= 0 ) {
+ 		return;
+ 	}
+ 
+ 	Sound( "dice_throw", CHAN_AUTO );
+ 
+--- a/fgame/entity.cpp
++++ b/fgame/entity.cpp
+@@ -2306,13 +2306,13 @@
+ 		fade = (qboolean)ev->GetBoolean( 4 );
+ 	} else {
+ 		fade = qfalse;
+ 	}
+ 
+ 	if ( attenuate ) {
+-		dist = DistanceTo( g_entities[0].entity ) - 50.0;
++		dist = DistanceTo( G_NearestPlayer( origin ) ) - 50.0;
+ 		if ( dist < 0 ) {
+ 			dist = 0;
+ 		}
+ 
+ 		if ( dist >= max_dist ) {
+ 			return;
+--- a/fgame/eyestaff.cpp
++++ b/fgame/eyestaff.cpp
+@@ -187,18 +187,20 @@
+ 	SetControllerTag( 0, gi.Tag_NumForName( edict->s.modelindex, "Bone01" ) );
+ 	SetControllerTag( 1, gi.Tag_NumForName( edict->s.modelindex, "Bone02" ) );
+ 	SetControllerTag( 2, gi.Tag_NumForName( edict->s.modelindex, "Bone03" ) );
+ }
+ 
+ void Eyestaff::EyestaffBFG( Event *ev ) {
++	owner_player = (Player *)(Sentient *)owner;
+ 	if ( beam->flags & FL_POSTTHINK ) {
+ 		ProjectileAttack( beam->muzzle_pos, beam->muzzle_dir, owner_player, "fx_eyestaff_spiral.tik", 1.0f, 1000.0f );
+ 	}
+ }
+ 
+ void Eyestaff::EyestaffAttackUpdate( Event *ev ) {
++	owner_player = (Player *)(Sentient *)owner;
+ 	if ( beam ) {
+ 		GetMuzzlePosition( &beam->muzzle_pos, &beam->muzzle_dir );
+ 		PostEvent( EV_EyebeamUpdate, FRAMETIME * 3.0f );
+ 	}
+ }
+ 
 --- a/fgame/g_main.cpp
 +++ b/fgame/g_main.cpp
-@@ -816,6 +816,23 @@
+@@ -257,13 +257,14 @@
+ }
+ 
+ void G_ArchivePersistantData( Archiver &arc ) {
+ 	gentity_t *ed;
+ 	int        i;
+ 
+-	for ( i = 0; i < game.maxclients; i++ ) {
++	// A partner is equipped like the host when they enter the next level.
++	for ( i = 0; i < 1; i++ ) {
+ 		Entity *ent;
+ 
+ 		ed = &g_entities[i];
+ 		if ( !ed->inuse || !ed->entity )
+ 			continue;
+ 
+@@ -488,12 +489,68 @@
+ 		}
+ 
+ 		gi.UpdateLoadingScreen();
+ 	}
+ }
+ 
++// Everything a partner carries, wears or has thrown.
++static qboolean G_BelongsToPartner( Entity *ent, Player *partner ) {
++	if ( ent == partner || ent == partner->crosshair || ent == partner->jump_reticule ||
++	     ent == partner->reticle1 || ent == partner->reticle2 || ent->edict->ownerNum == partner->entnum ) {
++		return qtrue;
++	}
++	if ( ent->isSubclassOf( Item ) && ( (Item *)ent )->GetOwner() == partner ) {
++		return qtrue;
++	}
++
++	const int parents[] = { ent->edict->s.parent, ent->edict->s.bindparent };
++	for ( int i = 0; i < 2; i++ ) {
++		if ( parents[i] > 0 && parents[i] < ENTITYNUM_WORLD ) {
++			Entity *parent = g_entities[parents[i]].entity;
++			if ( parent && ( parent->flags & FL_DONTSAVE ) ) {
++				return qtrue;
++			}
++		}
++	}
++	return qfalse;
++}
++
++// Keep the partner out of a save, then put them back.
++static void G_HidePartner( Container<Entity *> &hidden ) {
++	Player *partner = g_entities[0].entity ? G_Partner( g_entities[0].entity ) : NULL;
++	int     before;
++
++	if ( !partner ) {
++		return;
++	}
++
++	world->GetTargetList( "player" )->RemoveEntity( partner );
++
++	// repeat until what hangs on a hidden entity is hidden too
++	do {
++		before = hidden.NumObjects();
++		for ( int i = 1; i < globals.num_entities; i++ ) {
++			Entity *ent = g_entities[i].inuse ? g_entities[i].entity : NULL;
++			if ( ent && !( ent->flags & FL_DONTSAVE ) && G_BelongsToPartner( ent, partner ) ) {
++				ent->flags |= FL_DONTSAVE;
++				hidden.AddObject( ent );
++			}
++		}
++	} while ( hidden.NumObjects() > before );
++}
++
++static void G_ShowPartner( Container<Entity *> &hidden ) {
++	for ( int i = 1; i <= hidden.NumObjects(); i++ ) {
++		Entity *ent = hidden.ObjectAt( i );
++		ent->flags &= ~FL_DONTSAVE;
++		if ( ent->isSubclassOf( Player ) ) {
++			world->GetTargetList( "player" )->AddEntity( ent );
++		}
++	}
++}
++
+ /*
+ =================
+ G_ArchiveLevel
+ 
+ =================
+ */
+@@ -503,12 +560,13 @@
+ 		int         num;
+ 		Archiver    arc;
+ 		gentity_t  *edict;
+ 		qshared_t  *shared;
+ 		int         count;
+ 
++		Container<Entity *> hidden;
+ 
+ 		if ( loading ) {
+ 			gi.UpdateLoadingScreen();
+ 			LoadingSavegame = qtrue;
+ 			LoadingServer = qtrue;
+ 
+@@ -541,12 +599,13 @@
+ 
+ 					delete edict->entity;
+ 				}
+ 			}
+ 
+ 			if (!arc.Create(filename, qfalse)) return qfalse;
++			G_HidePartner( hidden );
+ 
+ 			// write out the version number
+ 			temp = GAME_API_VERSION;
+ 			arc.ArchiveInteger( &temp );
+ 			temp = SAVEGAME_VERSION;
+ 			arc.ArchiveInteger( &temp );
+@@ -664,12 +723,13 @@
+ 		// archive script controller
+ 		arc.ArchiveObject( &Director );
+ 
+ 		ArchiveAliases( arc );
+ 
+ 		arc.Close();
++		G_ShowPartner( hidden );
+ 
+ 		if ( arc.Loading() ) {
+ 			LoadingSavegame = qfalse;
+ 
+ 			gi.UpdateLoadingScreen();
+ 			// call the precache scripts
+@@ -813,12 +873,29 @@
+ 
+ /*
+ =================
  G_ClientEndServerFrames
  =================
  */
@@ -10,12 +320,12 @@ Keep a partner with the host and on their feet.
 +static void G_FollowHost( Player *partner ) {
 +	Entity *host = g_entities->entity;
 +
-+	if ( !host ) {
-+		return;
-+	}
-+
 +	// an owner and what it owns never collide, so the two cannot get stuck
 +	partner->edict->ownerNum = 0;
++
++	if ( !host || host->deadflag || partner->deadflag ) {
++		return;
++	}
 +
 +	if ( level.cinematic || ( partner->origin - host->origin ).length() > 1500 ) {
 +		partner->setOrigin( host->origin );
@@ -26,42 +336,466 @@ Keep a partner with the host and on their feet.
  void G_ClientEndServerFrames( int frameTime ) {
  	int        i;
  	gentity_t *ent;
-@@ -831,6 +848,9 @@
+ 
+ 	// calc the player views now that all pushing
+ 	// and damage has been added
+@@ -828,12 +905,15 @@
+ 			continue;
+ 		}
+ 
  		if ( frameTime > 0 && !level.intermissiontime && !ent->entity->deadflag && ent->entity->isSubclassOf( Player ) ) {
  			Player *player = (Player *)ent->entity;
  			player->mana = AliceRefillWill( player->mana, player->max_mana, skill->integer, level.inttime, frameTime, g_will20fps->integer );
 +		}
-+		if ( i > 0 && ent->entity->isSubclassOf( Player ) ) {
++		if ( i > 0 && !deathmatch->integer && ent->entity->isSubclassOf( Player ) ) {
 +			G_FollowHost( (Player *)ent->entity );
  		}
  		ent->entity->ProcessEvent( EV_ClientEndFrame );
  	}
+ }
+ 
+ void G_MoveClientToIntermission( Entity *ent ) {
+@@ -1127,12 +1207,15 @@
+ 		} else {
+ 			Player *player;
+ 
+ 			// a spawn point will completely reinitialize the entity
+ 			level.spawn_entnum = ent->s.number;
+ 			player = new Player;
++			if ( player->entnum > 0 && !deathmatch->integer && g_entities[0].entity ) {
++				player->CopyWeapons( (Player *)g_entities[0].entity );
++			}
+ 		}
+ 
+ 		if ( level.intermissiontime && ent->entity ) {
+ 			G_MoveClientToIntermission( ent->entity );
+ 		} else {
+ 			// send effect if in a multiplayer game
+--- a/fgame/g_utils.cpp
++++ b/fgame/g_utils.cpp
+@@ -1087,13 +1087,13 @@
+ 			edict->s.loopSound = 0;
+ 	}
+ 
+ 	arc.ArchiveFloat( &edict->s.loopSoundVolume );
+ 	arc.ArchiveFloat( &edict->s.loopSoundMinDist );
+ 
+-	arc.ArchiveInteger( &edict->s.parent );
++	arc.ArchiveEntityNumber( &edict->s.parent );
+ 	arc.ArchiveInteger( &edict->s.tag_num );
+ 	arc.ArchiveBoolean( &edict->s.attach_use_angles );
+ 	arc.ArchiveVec3( edict->s.attach_offset );
+ 
+ 	arc.ArchiveInteger( &edict->s.modelindex );
+ 	arc.ArchiveInteger( &edict->s.skinNum );
+@@ -1113,20 +1113,20 @@
+ 		arc.ArchiveFloat( &edict->s.bonemod[i].scale );
+ 	}
+ 
+ 	arc.ArchiveRaw( &edict->s.surfaces, sizeof( edict->s.surfaces ) );
+ 
+ 	arc.ArchiveInteger( &edict->s.clientNum );
+-	arc.ArchiveInteger( &edict->s.groundEntityNum );
++	arc.ArchiveEntityNumber( &edict->s.groundEntityNum );
+ 	arc.ArchiveInteger( &edict->s.solid );
+ 
+ 	arc.ArchiveFloat( &edict->s.scale );
+ 	arc.ArchiveFloat( &edict->s.alpha );
+ 	arc.ArchiveInteger( &edict->s.renderfx );
+ 	arc.ArchiveInteger( &edict->s.renderfx2 );
+-	arc.ArchiveInteger( &edict->s.bindparent );
++	arc.ArchiveEntityNumber( &edict->s.bindparent );
+ 	arc.ArchiveVec4( edict->s.quat );
+ 	arc.ArchiveRaw( &edict->s.mat, sizeof( edict->s.mat ) );
+ 
+ 	arc.ArchiveInteger( &edict->svflags );
+ 
+ 	arc.ArchiveVec3( edict->mins );
+@@ -1141,13 +1141,13 @@
+ 
+ 	arc.ArchiveVec3( edict->centroid );
+ 
+ 	arc.ArchiveVec3( edict->currentOrigin );
+ 	arc.ArchiveVec3( edict->currentAngles );
+ 
+-	arc.ArchiveInteger( &edict->ownerNum );
++	arc.ArchiveEntityNumber( &edict->ownerNum );
+ 	ArchiveEnum( edict->solid, solid_t );
+ 	arc.ArchiveFloat( &edict->freetime );
+ 	arc.ArchiveFloat( &edict->spawntime );
+ 
+ 	tempStr = str( edict->entname );
+ 	arc.ArchiveString( &tempStr );
+@@ -1582,12 +1582,44 @@
+ 	gi.SendServerCommand( NULL, va( "fadesound %0.2f", time ) );
+ }
+ 
+ //
+ // restarts the game after delaytime
+ //
++// The living player closest to a point. Falls back to the host.
++Entity *G_NearestPlayer( const Vector &from ) {
++	Entity *nearest = NULL;
++	float   range = 0;
++
++	for ( int i = 0; i < game.maxclients; i++ ) {
++		Entity *player = g_entities[i].inuse ? g_entities[i].entity : NULL;
++		if ( !player || player->deadflag || ( player->flags & FL_NOTARGET ) ) {
++			continue;
++		}
++
++		const float distance = ( player->origin - from ).length();
++		if ( !nearest || distance < range ) {
++			nearest = player;
++			range = distance;
++		}
++	}
++
++	return nearest ? nearest : g_entities[0].entity;
++}
++
++// The other player of a co-op game.
++Player *G_Partner( const Entity *player ) {
++	for ( int i = 0; i < game.maxclients; i++ ) {
++		if ( i != player->entnum && g_entities[i].inuse && g_entities[i].entity ) {
++			return (Player *)g_entities[i].entity;
++		}
++	}
++
++	return NULL;
++}
++
+ void G_PlayerDied( float delaytime ) {
+ 	int i;
+ 
+ 	if ( level.died_already )
+ 		return;
+ 
+--- a/fgame/g_utils.h
++++ b/fgame/g_utils.h
+@@ -61,12 +61,15 @@
+ int      MOD_string_to_int( str immune_string );
+ qboolean MOD_matches( int incoming_damage, int damage_type );
+ 
+ void G_MissionFailed( void );
+ void G_FadeOut( float delaytime );
+ void G_FadeSound( float delaytime );
++class Player;
++Entity *G_NearestPlayer( const Vector &from );
++Player *G_Partner( const Entity *player );
+ void G_PlayerDied( float delaytime );
+ void G_AutoFadeIn( void );
+ void G_ClearFade( void );
+ void G_StartCinematic( void );
+ void G_StopCinematic( void );
+ 
+--- a/fgame/inventoryitem.cpp
++++ b/fgame/inventoryitem.cpp
+@@ -929,12 +929,18 @@
+ 		amount = item->getAmount();
+ 		max = item->MaxAmount();
+ 	}
+ 
+ 	if ( Q_stricmp( item_name.c_str(), "nothing" ) ) {
+ 		( (Sentient *)ent )->giveItem( name, 1 );
++
++		// A new weapon reaches the partner through AddItem.
++		Player *partner = G_Partner( ent );
++		if ( item && partner ) {
++			partner->giveItem( name, 1 );
++		}
+ 	}
+ 
+ 	player = (Player *)ent;
+ 	AddMana( player, GetMaxMana( player ) - GetMana( player ) );
+ 
+ 	ent->Sound( "weapon_pickup" );
+--- a/fgame/jacks.cpp
++++ b/fgame/jacks.cpp
+@@ -1,8 +1,9 @@
+ #include "jacks.h"
+ #include "g_phys.h"
++#include "game.h"
+ #include "player.h"
+ #include "misc.h"
+ #include "worldspawn.h"
+ 
+ Event EV_Jacks_MoveToTrace
+ 	(
+@@ -115,13 +116,13 @@
+ 			}
+ 		} else {
+ 			Vector  ang;
+ 			Vector  right;
+ 			Player *player;
+ 
+-			player = (Player *)g_entities[0].entity;
++			player = (Player *)( owner < game.maxclients && G_GetEntity( owner ) ? G_GetEntity( owner ) : g_entities[0].entity );
+ 			ang = player->v_angle;
+ 			ang.AngleVectors( NULL, &right, NULL );
+ 			dir = ( player->origin + right * -30 ) - origin;
+ 			dist = dir.normalize() * 3;
+ 			z = velocity.z;
+ 			velocity = dir * dist;
+--- a/fgame/level.cpp
++++ b/fgame/level.cpp
+@@ -391,17 +391,17 @@
+ 		Start();
+ 	}
+ 
+ 	gi.UpdateLoadingScreen();
+ 
+ 	//
+-	// if this is a single player game, spawn the single player in now
++	// outside deathmatch, spawn the first player in now
+ 	// this allows us to read persistant data into the player before the client
+ 	// is completely ready
+ 	//
+-	if ( game.maxclients == 1 ) {
++	if ( !deathmatch->integer ) {
+ 		spawn_entnum = 0;
+ 		new Player;
+ 	}
+ 
+ 	gi.UpdateLoadingScreen();
+ 
+--- a/fgame/misc.cpp
++++ b/fgame/misc.cpp
+@@ -2442,13 +2442,13 @@
+ 	Entity   *player;
+ 	Waypoint *waypoint;
+ 	float     dist;
+ 	float     frac;
+ 
+ 	if ( spawnflags & 4 ) {
+-		player = G_GetEntity( 0 );
++		player = G_NearestPlayer( origin );
+ 		dist = ( player->centroid - origin ).length();
+ 		if ( dist <= 0 ) {
+ 			dist = 0.01f;
+ 		}
+ 
+ 		if ( quake_distance > dist ) {
 --- a/fgame/player.cpp
 +++ b/fgame/player.cpp
-@@ -3043,7 +3043,10 @@
- 	origin.copyTo( edict->s.origin2 );
- 	edict->s.renderfx |= RF_FRAMELERP;
+@@ -3031,14 +3031,42 @@
+ 	right_arm_target = NULL;
  
--	KillBox( this );
-+	// A partner arrives on the spot the host occupies.
-+	if ( edict->s.number == 0 ) {
-+		KillBox( this );
+ 	// blend stuff
+ 	damage_blend = vec_zero;
+ }
+ 
++void Player::StandBeside( Entity *other ) {
++	setOrigin( other->origin );
++	origin.copyTo( edict->s.origin2 );
++	velocity = vec_zero;
++	setAngles( other->angles );
++	SetViewAngles( other->angles );
++}
++
++// Get a fallen player back up next to the one still standing.
++void Player::Revive( Player *partner ) {
++	const float will = mana;
++
++	CancelEventsOfType( EV_Player_Dead );
++	delete jump_reticule;
++	jump_reticule = NULL;
++	Init();
++	StandBeside( partner );
++	health = 25;
++	mana = will;
++}
++
+ void Player::ChooseSpawnPoint( void ) {
+ 	str thread;
++
++	// The level's spawn point and its script belong to the host.
++	if ( edict->s.number > 0 && g_entities[0].entity ) {
++		StandBeside( g_entities[0].entity );
++		edict->s.renderfx |= RF_FRAMELERP;
++		return;
 +	}
  
+ 	// set up the player's spawn location
+ 	SelectSpawnPoint( origin, angles, thread );
+ 	setOrigin( origin + "0 0 1" );
+ 	origin.copyTo( edict->s.origin2 );
+ 	edict->s.renderfx |= RF_FRAMELERP;
+@@ -3114,13 +3142,16 @@
+ 	angles.z = 0;
  	setAngles( angles );
- 	SetViewAngles( angles );
-@@ -3097,6 +3097,14 @@
  
- 	pain_type = (meansOfDeath_t)meansofdeath;
+ 	//
+ 	// change music
+ 	//
+-	ChangeMusic( "failure", "normal", qtrue );
++	Player *partner = G_Partner( this );
++	if ( !partner || partner->deadflag ) {
++		ChangeMusic( "failure", "normal", qtrue );
++	}
  
-+	// A dead partner gets back up beside the host; the game ends only with the host.
-+	if ( edict->s.number > 0 && g_entities->entity ) {
-+		health = max_health;
-+		setOrigin( g_entities->entity->origin );
-+		velocity = vec_zero;
+ 	health = 0;
+ 
+ 	// Stop targeting monsters
+ 
+ 	if ( right_arm_target ) {
+@@ -8106,13 +8137,19 @@
+ 			reticle2->ProcessEvent( EV_Remove );
+ 			reticle2 = NULL;
+ 		}
+ 	}
+ 
+ 	// If we're dying, check for respawn
+-	if ( ( deadflag == DEAD_DEAD ) && ( level.time > respawn_time ) ) {
++	Player *partner = deadflag ? G_Partner( this ) : NULL;
++	if ( partner && !partner->deadflag ) {
++		const float downTime = 10;
++		if ( level.time > respawn_time + downTime ) {
++			Revive( partner );
++		}
++	} else if ( ( deadflag == DEAD_DEAD ) && ( level.time > respawn_time ) ) {
+ 		G_PlayerDied( 2 );
+ 	}
+ 
+ 	// Save cmd angles so that we can get delta angle movements next frame
+ 	client->cmd_angles[0] = SHORT2ANGLE( current_ucmd->angles[0] );
+ 	client->cmd_angles[1] = SHORT2ANGLE( current_ucmd->angles[1] );
+--- a/fgame/player.h
++++ b/fgame/player.h
+@@ -331,12 +331,14 @@
+ 	void         UpdateJumpingReticle( void );
+ 	void         InitWorldEffects( void );
+ 	void         InitModel( void );
+ 	void         Dead( Event *ev );
+ 	void         UpdateWeapons( void );
+ 	void         Loaded( void );
++	void         StandBeside( Entity *other );
++	void         Revive( Player *partner );
+ 	float        CalcRoll( void );
+ 	void         PlayerShowModel( Event *ev );
+ 	void         GotKill( Event *ev );
+ 	void         ResetHaveItem( Event *ev );
+ 	virtual void showModel( void );
+ 	virtual bool allowDeadTime( void );
+--- a/fgame/sentient.cpp
++++ b/fgame/sentient.cpp
+@@ -747,12 +747,45 @@
+ 		activeWeapon->ReleaseFire( mode, charge_time );
+ 	}
+ }
+ 
+ void Sentient::AddItem( Item *object ) {
+ 	inventory.AddObject( object->entnum );
++
++	// Two players share what either of them finds.
++	if ( isSubclassOf( Player ) && !object->isSubclassOf( InventoryItem ) ) {
++		Player *partner = G_Partner( this );
++		if ( partner && !partner->FindItem( object->model.c_str() ) ) {
++			partner->giveItem( object->model, object->getAmount() );
++		}
++	}
++}
++
++// Equip a player who joins like the one already there.
++void Sentient::CopyWeapons( Sentient *from ) {
++	for ( int i = 1; i <= from->inventory.NumObjects(); i++ ) {
++		Item *item = (Item *)G_GetEntity( from->inventory.ObjectAt( i ) );
++		if ( !item || item->isSubclassOf( InventoryItem ) || FindItem( item->model.c_str() ) ) {
++			continue;
++		}
++
++		item = giveItem( item->model, item->getAmount() );
++		if ( item ) {
++			item->CancelEventsOfType( EV_Weapon_GiveStartingAmmo );
++		}
++	}
++
++	for ( int i = 0; i < MAX_ACTIVE_WEAPONS; i++ ) {
++		Weapon *weapon = from->activeWeaponList[i];
++		if ( weapon ) {
++			weapon = (Weapon *)FindItem( weapon->getName().c_str() );
++		}
++		if ( weapon ) {
++			ChangeWeapon( weapon, (weaponhand_t)i );
++		}
++	}
+ }
+ 
+ void Sentient::RemoveItem( Item *object ) {
+ 	inventory.RemoveObject( object->entnum );
+ 
+ 	if ( object->isSubclassOf( Weapon ) )
+@@ -1351,12 +1384,17 @@
+ 	normal = ev->GetVector( 6 );
+ 	knockback = ev->GetInteger( 7 );
+ 	dflags = ev->GetInteger( 8 );
+ 	meansofdeath = ev->GetInteger( 9 );
+ 
+ 	if ( ( takedamage == DAMAGE_NO ) || ( movetype == MOVETYPE_NOCLIP ) ) {
 +		return;
 +	}
 +
- 	if ( rope_grabbed ) {
- 		RopeRelease();
++	// Partners cannot hurt each other.
++	if ( attacker && attacker != this && isSubclassOf( Player ) && attacker->isSubclassOf( Player ) ) {
+ 		return;
  	}
+ 
+ 	// See if we should set means of death
+ 
+ 	set_means_of_death = qtrue;
+@@ -2117,13 +2155,21 @@
+ 	int i;
+ 	int num;
+ 
+ 
+ 	Animate::Archive( arc );
+ 
+-	inventory.Archive( arc );
++	num = inventory.NumObjects();
++	arc.ArchiveInteger( &num );
++	if ( arc.Loading() ) {
++		inventory.ClearObjectList();
++		inventory.Resize( num );
++	}
++	for ( i = 1; i <= num; i++ ) {
++		arc.ArchiveEntityNumber( inventory.AddressOfObjectAt( i ) );
++	}
+ 	if ( arc.Saving() ) {
+ 		num = ammo_inventory.NumObjects();
+ 	} else {
+ 		ammo_inventory.ClearObjectList();
+ 	}
+ 	arc.ArchiveInteger( &num );
+--- a/fgame/sentient.h
++++ b/fgame/sentient.h
+@@ -159,12 +159,13 @@
+ 	Sentient *syncTarget;
+ 	bool      mock_turtle_shell;
+ 	Entity   *shell_ent;
+ 	float     reticle_size;
+ 
+ 	void         AddItem( Item *object );
++	void         CopyWeapons( Sentient *from );
+ 	Item        *giveItem( str itemname, int amount = 1 );
+ 	Vector       EyePosition( void );
+ 	qboolean     Immune( int meansofdeath );
+ 	void         SetMaxMouthAngle( Event *ev );
+ 	void         SetMaxGibs( Event *ev );
+ 	void         SetAttackBlocked( qboolean blocked );
+--- a/fgame/weapon.cpp
++++ b/fgame/weapon.cpp
+@@ -1599,13 +1599,13 @@
+ 		ev->AddInteger( 1 );
+ 		PostEvent( ev, thrown_time[firemodeindex] );
+ 
+ 		int mi = owner->edict->s.modelindex;
+ 		int tagnum = gi.Tag_NumForName( mi, current_attachToTag.c_str() );
+ 		fx = new Animate;
+-		fx->attach( g_entities[0].entity->entnum, tagnum, qtrue, vec_zero );
++		fx->attach( owner->entnum, tagnum, qtrue, vec_zero );
+ 		fx->setModel( "fx_thrownweapon.tik" );
+ 
+ 		ev = new Event( EV_Anim );
+ 		ev->AddString( "splash" );
+ 		fx->PostEvent( ev, thrown_time[firemodeindex] - 0.5 );
+ 		fx->PostEvent( EV_Remove, thrown_time[firemodeindex] + 1.3 );

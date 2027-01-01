@@ -1,12 +1,12 @@
 // Serve the built player and relay game packets between the two players of a
-// room: node tools/coop_server.js [port]. Loopback only.
+// room: node tools/coop_server.js [port] [site folder]. Loopback only.
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
 
-const site = path.join(__dirname, '..', 'build', 'wasm', 'site');
+const site = path.resolve(process.argv[3] || path.join(__dirname, '..', 'build', 'wasm', 'site'));
 const types = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
     '.wasm': 'application/wasm', '.svg': 'image/svg+xml'};
 const rooms = new Map();
@@ -22,12 +22,14 @@ const server = http.createServer((request, response) => {
     });
 });
 
-// A binary frame from the server: game packets are small, so 16-bit lengths suffice.
-function frame(body) {
-    const head = body.length < 126 ? Buffer.from([0x82, body.length])
-        : Buffer.from([0x82, 126, body.length >> 8, body.length & 255]);
+// A frame from the server: game packets (binary) are small, so 16-bit lengths
+// suffice. Text frames tell a page where its room stands.
+function frame(body, opcode = 2) {
+    const head = body.length < 126 ? Buffer.from([0x80 | opcode, body.length])
+        : Buffer.from([0x80 | opcode, 126, body.length >> 8, body.length & 255]);
     return Buffer.concat([head, body]);
 }
+const tell = (socket, text) => socket.write(frame(Buffer.from(text), 1));
 
 server.on('upgrade', (request, socket) => {
     const url = new URL(request.url, 'http://localhost');
@@ -38,9 +40,16 @@ server.on('upgrade', (request, socket) => {
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n' +
         'Connection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
 
-    const name = url.searchParams.get('room') || '';
-    const room = rooms.get(name) || rooms.set(name, new Set()).get(name);
+    const host = url.searchParams.get('host');
+    const name = host || url.searchParams.get('join');
+    if (host && !rooms.has(name)) rooms.set(name, new Set());
+    const room = rooms.get(name);
+    if (!room || room.size > 1) {
+        tell(socket, room ? 'full' : 'missing');
+        return socket.end(Buffer.from([0x88, 0]));
+    }
     room.add(socket);
+    for (const player of room) tell(player, room.size > 1 ? 'together' : 'alone');
 
     let pending = Buffer.alloc(0);
     socket.on('data', chunk => {
@@ -68,10 +77,14 @@ server.on('upgrade', (request, socket) => {
     socket.on('error', () => socket.destroy());
     socket.on('close', () => {
         room.delete(socket);
-        if (!room.size) rooms.delete(name);
+        if (host) {
+            rooms.delete(name);
+            for (const guest of room) guest.end(Buffer.from([0x88, 0]));
+        } else {
+            for (const player of room) tell(player, 'alone');
+        }
     });
 });
 
 const port = Number(process.argv[2]) || 8082;
-server.listen(port, '127.0.0.1', () => console.log(
-    `host: http://localhost:${port}/?host=alice\njoin: http://localhost:${port}/?join=alice`));
+server.listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}/`));

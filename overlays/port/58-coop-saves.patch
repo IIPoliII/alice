@@ -1,0 +1,297 @@
+Save the host alone, so solo and co-op games load each other's saves.
+
+--- a/common/listener.cpp
++++ b/common/listener.cpp
+@@ -154,13 +154,18 @@
+ 
+ void EventVar::Archive( Archiver &arc ) {
+ 	arc.ArchiveShort( &type );
+ 	arc.ArchiveShort( &dirtyFlags );
+ 	arc.ArchiveString( &stringValue );
+ 	arc.ArchiveVector( &vectorValue );
+-	arc.ArchiveInteger( &intValue );
++	if ( type == IS_ENTITY ) {
++		arc.ArchiveEntityNumber( &intValue );
++		dirtyFlags |= DIRTY_STRING;
++	} else {
++		arc.ArchiveInteger( &intValue );
++	}
+ 	arc.ArchiveFloat( &floatValue );
+ }
+ #endif
+ const char *EventVar::GetToken( Event &ev ) {
+ 	if ( dirtyFlags & DIRTY_STRING ) {
+ 		switch ( type ) {
+--- a/fgame/archive.cpp
++++ b/fgame/archive.cpp
+@@ -7,12 +7,14 @@
+ // Class for archiving objects
+ //
+ 
+ #include "archive.h"
+ #include "entity.h"
+ #include "level.h"
++#include "player.h"
++#include "game.h"
+ 
+ enum {
+ 	ARC_NULL,
+ 	ARC_Vector,
+ 	ARC_Vec3,
+ 	ARC_Vec4,
+@@ -539,16 +541,34 @@
+ 		vec[1] = LittleFloat( &vec[1] );
+ 		vec[2] = LittleFloat( &vec[2] );
+ 		vec[3] = LittleFloat( &vec[3] );
+ 	}
+ }
+ 
++// A solo save can hold a level entity in the slot a co-op partner needs.
++// That entity moves to the end of the list while loading.
++void Archiver::ArchiveEntityNumber( int *num ) {
++	ArchiveInteger( num );
++	if ( Loading() && LoadingSavegame && *num > 0 && *num < game.maxclients ) {
++		*num = game.maxentities - 2 - *num;
++	}
++}
++
++// What a saved pointer refers to: a partner is never saved, so the host stands in.
++static Class *SavedObject( Class *obj ) {
++	if ( !obj || !obj->isSubclassOf( Entity ) || !( ( (Entity *)obj )->flags & FL_DONTSAVE ) ) {
++		return obj;
++	}
++
++	return obj->isSubclassOf( Player ) ? g_entities[0].entity : NULL;
++}
++
+ void Archiver::ArchiveObjectPointer( Class **ptr ) {
+ 	int    index = 0;
+ 	str    name;
+-	Class *obj = *ptr;
++	Class *obj = archivemode == ARCHIVE_WRITE ? SavedObject( *ptr ) : *ptr;
+ 	int    named;
+ 
+ 	name = "none";
+ 	named = ( obj != NULL );
+ 	ArchiveInteger( &named );
+ 	if ( named == 1 ) {
+@@ -574,25 +594,25 @@
+ 			fixup->ptr = (void **)ptr;
+ 			fixup->index = index;
+ 			fixup->type = pointer_fixup_normal;
+ 			fixupList.AddObject( fixup );
+ 		}
+ 	} else {
+-		if ( *ptr ) {
+-			index = classpointerList.AddUniqueObject( *ptr );
++		if ( obj ) {
++			index = classpointerList.AddUniqueObject( obj );
+ 		} else {
+ 			index = ARCHIVE_NULL_POINTER;
+ 		}
+ 		ArchiveData( ARC_ObjectPointer, &index, sizeof( index ) );
+ 	}
+ }
+ 
+ void Archiver::ArchiveSafePointer( SafePtrBase *ptr ) {
+ 	int    index = 0;
+ 	str    name;
+-	Class *obj = ptr->Pointer();
++	Class *obj = archivemode == ARCHIVE_WRITE ? SavedObject( ptr->Pointer() ) : ptr->Pointer();
+ 	int    named;
+ 
+ 	name = "none";
+ 	named = ( obj != NULL );
+ 	ArchiveInteger( &named );
+ 	if ( named == 1 ) {
+@@ -620,16 +640,13 @@
+ 			fixup->name = name;
+ 			fixup->index = index;
+ 			fixup->type = pointer_fixup_safe;
+ 			fixupList.AddObject( fixup );
+ 		}
+ 	} else {
+-		if ( ptr->Pointer() ) {
+-			Class *obj;
+-
+-			obj = ptr->Pointer();
++		if ( obj ) {
+ 			index = classpointerList.AddUniqueObject( obj );
+ 		} else {
+ 			index = ARCHIVE_NULL_POINTER;
+ 		}
+ 		ArchiveData( ARC_SafePointer, &index, sizeof( index ) );
+ 	}
+@@ -782,13 +799,13 @@
+ 	isent = checkInheritance( &Entity::ClassInfo, cls );
+ 	if ( type == ARC_Entity ) {
+ 		if ( !isent ) {
+ 			FileError( "Non-Entity class object '%s' saved as an Entity based object.", classname.c_str() );
+ 		}
+ 
+-		ArchiveInteger( &level.spawn_entnum );
++		ArchiveEntityNumber( &level.spawn_entnum );
+ 		//
+ 		// make sure to setup spawnflags properly
+ 		//
+ 		ArchiveInteger( &level.spawnflags );
+ 	} else if ( isent ) {
+ 		FileError( "Entity class object '%s' saved as non-Entity based object.", classname.c_str() );
+@@ -859,13 +876,13 @@
+ 		if ( type == ARC_Entity ) {
+ 			int entnum;
+ 			if ( !isent ) {
+ 				FileError( "Non-Entity class object '%s' saved as an Entity based object.", classname.c_str() );
+ 			}
+ 
+-			ArchiveInteger( &entnum );
++			ArchiveEntityNumber( &entnum );
+ 			( (Entity *)obj )->SetEntNum( entnum );
+ 			//
+ 			// make sure to setup spawnflags properly
+ 			//
+ 			ArchiveInteger( &level.spawnflags );
+ 		} else if ( isent ) {
+--- a/fgame/archive.h
++++ b/fgame/archive.h
+@@ -108,12 +108,13 @@
+ 	qboolean Loading( void );
+ 	qboolean Saving( void );
+ 	void     ArchiveFloat( float *num );
+ 	void     ArchiveString( str *string );
+ 	void     ArchiveVector( Vector *vec );
+ 	void     ArchiveInteger( int *num );
++	void     ArchiveEntityNumber( int *num );
+ 	void     ArchiveBoolean( qboolean *boolean );
+ 	void     ArchiveObjectPointer( Class **ptr );
+ 	void     ArchiveSafePointer( SafePtrBase *ptr );
+ 	void     ArchiveBool( bool *boolean );
+ 	void     ArchiveUnsigned( unsigned *unum );
+ 	void     ArchiveByte( byte *num );
+--- a/fgame/entity.h
++++ b/fgame/entity.h
+@@ -650,13 +650,13 @@
+ 			tempInt = groundentity - g_entities;
+ 		} else {
+ 			tempInt = -1;
+ 		}
+ 	}
+ 
+-	arc.ArchiveInteger( &tempInt );
++	arc.ArchiveEntityNumber( &tempInt );
+ 
+ 	if ( arc.Loading() ) {
+ 		if ( tempInt == -1 ) {
+ 			groundentity = NULL;
+ 		} else {
+ 			groundentity = &g_entities[tempInt];
+@@ -668,13 +668,13 @@
+ 			tempInt = lastgroundentity - g_entities;
+ 		} else {
+ 			tempInt = -1;
+ 		}
+ 	}
+ 
+-	arc.ArchiveInteger( &tempInt );
++	arc.ArchiveEntityNumber( &tempInt );
+ 
+ 	if ( arc.Loading() ) {
+ 		if ( tempInt == -1 ) {
+ 			lastgroundentity = NULL;
+ 		} else {
+ 			lastgroundentity = &g_entities[tempInt];
+@@ -683,13 +683,13 @@
+ 
+ 	arc.ArchiveRaw( &groundplane, sizeof( groundplane ) );
+ 	arc.ArchiveInteger( &groundcontents );
+ 
+ 	arc.ArchiveInteger( &numchildren );
+ 	for ( i = 0; i < MAX_MODEL_CHILDREN; i++ ) {
+-		arc.ArchiveInteger( &children[i] );
++		arc.ArchiveEntityNumber( &children[i] );
+ 	}
+ 
+ 	arc.ArchiveInteger( &numsurfaces );
+ 
+ 	arc.ArchiveFloat( &lightRadius );
+ 
+--- a/fgame/game.cpp
++++ b/fgame/game.cpp
+@@ -29,17 +29,20 @@
+ 
+ 	Class::Archive( arc );
+ 
+ 	arc.ArchiveBoolean( &autosaved );
+ 
+ 	arc.ArchiveInteger( &maxentities );
+-	arc.ArchiveInteger( &maxclients );
++	// Only the host is saved, so a save loads in solo and in co-op alike.
++	int saved = 1;
++	arc.ArchiveInteger( &saved );
+ 
+ 	if ( arc.Loading() ) {
+ 		G_AllocGameData();
+ 	}
+ 
+-	for ( i = 0; i < maxclients; i++ ) {
+-		arc.ArchiveRaw( &clients[i], sizeof( gclient_t ) );
++	for ( i = 0; i < saved; i++ ) {
++		gclient_t other;
++		arc.ArchiveRaw( i < maxclients ? &clients[i] : &other, sizeof( gclient_t ) );
+ 	}
+ }
+ 
+--- a/fgame/navigate.cpp
++++ b/fgame/navigate.cpp
+@@ -432,13 +432,13 @@
+ 	arc.ArchiveBoolean( &setangles );
+ 	arc.ArchiveString( &target );
+ 	arc.ArchiveString( &targetname );
+ 	arc.ArchiveString( &animname );
+ 
+ 	arc.ArchiveFloat( &occupiedTime );
+-	arc.ArchiveInteger( &entnum );
++	arc.ArchiveEntityNumber( &entnum );
+ 
+ 	if ( arc.Loading() && !LoadingSavegame ) {
+ 		occupiedTime = 0;
+ 		entnum = 0;
+ 	}
+ 
+--- a/qcommon/sv_ccmds.c
++++ b/qcommon/sv_ccmds.c
+@@ -556,15 +556,12 @@
+ 	const char	*filename;
+ 	char		text[1024];
+ 
+ 	if ( UI_MenuTransition() || ( !developer->integer && GetIntroStage() != -1 ) ) {
+ 		return;
+ 	}
+-	if ( sv_maxclients->integer > 1 ) {
+-		return;
+-	}
+ 	if ( svs.clients && svs.clients[0].state == CS_PRIMED ) {
+ 		return;
+ 	}
+ 	if ( server_loading ) {
+ 		return;
+ 	}
+--- a/qcommon/sv_init.c
++++ b/qcommon/sv_init.c
+@@ -292,13 +292,15 @@
+ 		Q_strncpyz( mapname, server, spawnpos - server + 1 );
+ 	} else {
+ 		strcpy( mapname, server );
+ 	}
+ 	strncpy( svs.mapName, mapname, sizeof( svs.mapName ) );
+ 
+-	if ( ge && !Q_stricmp( last_mapname, mapname ) && ( restart || loadgame ) ) {
++	// A second player needs a new game state, even on the same map.
++	if ( ge && !Q_stricmp( last_mapname, mapname ) && ( restart || loadgame ) &&
++	     sv_maxclients->integer == 1 && !sv_maxclients->latchedString ) {
+ 		newmap = qfalse;
+ 	}
+ 
+ 	Com_Printf ("------ Server Initialization ------\n");
+ 	Com_Printf ("Server: %s\n",server);
+ 

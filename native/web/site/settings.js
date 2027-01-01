@@ -17,22 +17,25 @@ async function withVorpalFix(blobs) {
 
 // Language and model choice are needed before the engine mounts its files, so
 // read them from the config the game saved in the browser.
-function startupArguments(FS, profiles, year, blobs) {
+const languages = ['en', 'de', 'fr', 'es'];
+const savedValue = (config, name) => config.match(new RegExp('^seta ' + name + ' "([^"]*)"', 'm'))?.[1];
+const savedLanguage = config => languages[savedValue(config, 'ui_language')] || 'en';
+
+// VorpalFix adds menus for every language, but the voices come with the game.
+function hasLanguage(language, names) {
+    const pack = {de: ['g', 'DEU'], fr: ['f', 'FRA'], es: ['s', 'ESN']}[language];
+    return !pack || names.some(name => name === 'base/loc/base_' + pack[0] + '.pk3' ||
+        (name.startsWith('base/loc/' + pack[1] + '/') && !name.includes('VorpalFix')));
+}
+
+function startupArguments(FS, profiles, year, blobs, chosen) {
     const path = profiles + '/' + year + '/base/config.cfg';
     const config = FS.analyzePath(path).exists ? FS.readFile(path, {encoding: 'utf8'}) : '';
-    const value = name => config.match(new RegExp('^seta ' + name + ' "([^"]*)"', 'm'))?.[1];
-
-    const languages = ['en', 'de', 'fr', 'es'];
-    const packs = {de: ['g', 'DEU'], fr: ['f', 'FRA'], es: ['s', 'ESN']};
-    let language = languages[value('ui_language')] || 'en';
-    const pack = packs[language];
-    const installed = pack && blobs.some(({name}) =>
-        name === 'base/loc/base_' + pack[0] + '.pk3' ||
-        (name.startsWith('base/loc/' + pack[1] + '/') && !name.includes('VorpalFix')));
-    if (!installed) language = 'en';
+    let language = chosen || savedLanguage(config);
+    if (!hasLanguage(language, blobs.map(blob => blob.name))) language = 'en';
 
     // One config file for every language, so settings follow the player.
     const args = ['--language', language, '+set', 'config', 'config.cfg'];
-    if (value('fs_remasteredModels') === '0') args.push('+set', 'fs_remasteredModels', '0');
+    if (savedValue(config, 'fs_remasteredModels') === '0') args.push('+set', 'fs_remasteredModels', '0');
     return args;
 }

@@ -135,23 +135,35 @@ async function initialize({canvas, blobs, streaming = false}) {
 async function start(data) {
     const blobs = await initialize(data);
     const status = game.callMain(['--data', '/game', '--user-dir', profiles,
-        ...startupArguments(game.FS, profiles, year, blobs || []), ...data.coop]);
+        ...startupArguments(game.FS, profiles, year, blobs || [], data.language)]);
     if (status) throw Error('Game startup failed.');
     postMessage({type: 'ready'});
-    requestAnimationFrame(tick);
+    if (data.relaunch?.resume) game.ccall('AliceCommand', null, ['string'], ['forcemenu main; wait 1500; loadgame relaunch']);
+    schedule();
 }
 
 async function launch(data) {
-    profiles = data.profiles || profiles;
     // An IDBFS sync reconciles the entire mount. A second writer with an
     // older view could otherwise erase saves created in the first tab.
     if (!navigator.locks) throw Error('Open this page on localhost or HTTPS to enable browser saves.');
-    await navigator.locks.request('alice-' + profiles.slice(1), {ifAvailable: true}, async lock => {
+    const own = lock => hold(lock, data);
+    // A relaunch waits for the engine it replaces to let go.
+    if (data.relaunch && !data.guest) return navigator.locks.request('alice-profiles', own);
+    await navigator.locks.request('alice-profiles', {ifAvailable: true}, async lock => {
+        // Joining a game from a second window on the same computer: the host's
+        // window owns the saves, so this one keeps its settings apart.
+        if (!lock && data.guest) {
+            profiles = '/coop-guest';
+            return navigator.locks.request('alice-coop-guest', own);
+        }
         if (!lock) throw Error('Alice is already running in another tab. Quit there before playing here.');
-        await start(data);
-        // The owner terminates this worker on quit or failure, releasing the lock.
-        await new Promise(() => {});
+        await own(lock);
     });
+}
+async function hold(lock, data) {
+    await start(data);
+    // The owner terminates this worker on quit or failure, releasing the lock.
+    await new Promise(() => {});
 }
 
 // Engine exit stops frames, but the profile and Web Lock belong to the worker.
@@ -168,17 +180,26 @@ async function finish() {
 }
 
 let focused = true, quitting = false, padEnabled = true;
+// A partner depends on this game, so co-op keeps running behind other windows,
+// where the browser stops animation frames.
+let online = false, frame, timer;
+function schedule() {
+    frame = requestAnimationFrame(tick);
+    if (online) timer = setTimeout(tick, 50);
+}
 function tick() {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
     if (done) return;
     try {
-        if (focused || quitting) {
+        if (focused || quitting || online) {
             const next = ['idle', 'menu', 'play'][game._AliceFrame()];
             if (mode !== next) {
                 mode = next;
                 postMessage({type: 'mode', mode});
             }
         }
-        requestAnimationFrame(tick);
+        schedule();
     } catch (error) {
         if (error.status !== 0) return fail(error);
         finish();
@@ -202,6 +223,8 @@ onmessage = ({data}) => {
     if (!game) return;
     try {
         switch (data.type) {
+        case 'online': online = data.online; break;
+        case 'command': game.ccall('AliceCommand', null, ['string'], [data.text]); break;
         case 'net':
             game.ccall('AliceNetReceive', null, ['array', 'number'], [data.packet, data.packet.length]);
             break;

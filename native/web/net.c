@@ -4,7 +4,8 @@
 #include <emscripten.h>
 #include <string.h>
 #include "q_shared.h"
-#include "qcommon.h"
+#include "client.h"
+#include "server.h"
 
 void SV_PacketEvent(netadr_t from, msg_t *msg);
 void CL_PacketEvent(netadr_t from, msg_t *msg);
@@ -46,4 +47,93 @@ EMSCRIPTEN_KEEPALIVE void AliceNetReceive(const unsigned char *data, int length)
     msg.cursize = length;
     if (com_sv_running->integer) SV_PacketEvent(Partner(), &msg);
     else CL_PacketEvent(Partner(), &msg);
+}
+
+// The co-op menu (native/port/coop_menu.inc). The page owns the connection and
+// the clipboard; it answers through coop_status, coop_code and AliceCommand.
+EM_JS(void, coop_to_page, (const char *action, const char *code), {
+    postMessage({type: 'coop', action: UTF8ToString(action), code: UTF8ToString(code)});
+})
+
+EMSCRIPTEN_KEEPALIVE void AliceCommand(const char *text) {
+    Cbuf_AddText(text);
+    Cbuf_AddText("\n");
+}
+
+static qboolean Playing(void) {
+    return com_sv_running->integer && cls.state == CA_ACTIVE &&
+           cl.snap.valid && cl.snap.ps.stats[STAT_HEALTH] > 0;
+}
+
+// A latched change: the running level keeps its single player until the next load.
+static void AllowPartner(qboolean allow) {
+    Cbuf_ExecuteText(EXEC_NOW, allow ? "set sv_maxclients 2\n" : "set sv_maxclients 1\n");
+}
+
+static void Coop_Host(void) {
+    AllowPartner(qtrue);
+    coop_to_page("host", "");
+}
+
+static void Coop_Copy(void) { coop_to_page("copy", ""); }
+
+// Carry the current game over to two players.
+static void Coop_Resume(void) {
+    if (!Playing()) return;
+    Cvar_Set("coop_status", "opening");
+    if (sv_maxclients->integer > 1) Cbuf_AddText("forcemenuoff\n");
+    else Cbuf_AddText("savegame coop; loadgame coop\n");
+}
+
+static void Coop_PartnerLeft(void) {
+    if (!com_sv_running->integer) return;
+    for (int i = 1; i < sv_maxclients->integer; ++i)
+        if (svs.clients[i].state >= CS_CONNECTED) SV_DropClient(&svs.clients[i], "left the game");
+}
+
+static void Coop_Stop(void) {
+    Coop_PartnerLeft();
+    AllowPartner(qfalse);
+    coop_to_page("leave", "");
+}
+
+static void Coop_OpenJoin(void) { Cvar_Set("coop_status", ""); }
+
+static void Coop_Join(void) {
+    const char *code = Cvar_VariableString("coop_entry");
+    if (!*code) return;
+    AllowPartner(qfalse);
+    coop_to_page("join", code);
+}
+
+// Opened from the main menu or while hosting: show where things stand.
+static void Coop_Shown(void) {
+    Cbuf_AddText(*Cvar_VariableString("coop_code")
+        ? "widgetcommand CoopTitle activategroup group_host\n"
+        : "widgetcommand CoopTitle activategroup group_main\n");
+}
+
+// Language and model packs are chosen while the engine mounts its files, so the
+// page starts it again and returns to the level that was running.
+static void ApplyRestart(void) {
+    const cvar_t *remastered = Cvar_Get("fs_remasteredModels", "1", CVAR_ARCHIVE | CVAR_LATCH);
+    if (Cvar_VariableIntegerValue("ui_language") == g_eLanguage && !remastered->latchedString) return;
+    if (Playing()) Cbuf_AddText("savegame relaunch\n");
+    coop_to_page(Playing() ? "relaunch-game" : "relaunch", "");
+    Cbuf_AddText("wait 300; quit\n");
+}
+
+void WebCommandsInit(void) {
+    Cvar_Get("coop_status", "", 0);
+    Cvar_Get("coop_code", "", 0);
+    Cvar_Get("coop_entry", "", 0);
+    Cmd_AddCommand("coop_host", Coop_Host);
+    Cmd_AddCommand("coop_copy", Coop_Copy);
+    Cmd_AddCommand("coop_resume", Coop_Resume);
+    Cmd_AddCommand("coop_stop", Coop_Stop);
+    Cmd_AddCommand("coop_open_join", Coop_OpenJoin);
+    Cmd_AddCommand("coop_join", Coop_Join);
+    Cmd_AddCommand("coop_shown", Coop_Shown);
+    Cmd_AddCommand("coop_partner_left", Coop_PartnerLeft);
+    Cmd_AddCommand("apply_restart", ApplyRestart);
 }

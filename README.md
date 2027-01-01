@@ -21,18 +21,21 @@ Two players share one game: same level, same enemies. After the build:
 node tools/coop_server.js 8082
 ```
 
-Open `http://localhost:8082/?host=alice` in one window and `http://localhost:8082/?join=alice`
-in another. Keep both windows visible: a hidden tab stops its game. Add `&map=wchess1`
-to the host address to start on a level.
+Open `http://localhost:8082/`, start the game and choose **Co-op → Host** in the main menu, then
+**Copy link**. Start a new game, load a save or continue the current one. Your partner opens the
+link in another window, or types the code under **Co-op → Join**. They can join at any time.
 
-- The level scripts drive the host only. The partner is moved beside the host during
-  cinematics or when left far behind, and gets back up there instead of ending the game.
-- Co-op keeps its own saves, so it cannot damage the solo ones.
+- Enemies go for the nearest player. Weapons found by one are given to both, and players
+  cannot hurt each other.
+- A fallen player gets back up beside the other with a quarter of their health. The game is
+  lost only when both are down.
+- Saves belong to the host and hold the host alone, so solo and co-op load each other's saves.
+- The partner is moved beside the host during cinematics or when left far behind.
 - The relay listens on this computer only. Playing from two machines needs an HTTPS relay.
-- Not tested: a whole campaign, bosses, vehicles, loading a save during a co-op game.
+- Not tested: a whole campaign, vehicles and slides, doors and triggers used by the partner.
 
 Without `uv` and `just`, run `python tools/fetch_vorpalfix.py build/wasm/site` after the build.
-`tools/web_test.py` still selects the language on the start page and needs updating.
+`tools/web_test.py` has not been run against this fork.
 
 This native port of *American McGee’s Alice* builds on **[Wemino’s Alice1-decomp](https://github.com/Wemino/Alice1-decomp/tree/9266deaeffdd553f525b863ee0f1ca5936e5c6d0)**. We compile that reconstruction of the 2011 Windows release with [our portability changes](overlays/port) and a [native SDL host](native/port).
 
