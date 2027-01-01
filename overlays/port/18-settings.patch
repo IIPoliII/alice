@@ -100,16 +100,22 @@ menu. Use native display modes and tint controls when disc highlight art is abse
  void UILayout::Load( const char *name ) {
  	if ( name ) {
  		m_script = new Script;
-@@ -173,14 +177,22 @@ void UILayout::Load( const char *name ) {
+@@ -173,14 +177,27 @@ void UILayout::Load( const char *name ) {
  			}
  		}
  
 +		if (uii.ReadFile(filename.c_str(), NULL, 1) <= 0) filename = name;
- 		m_script->LoadFile( filename.c_str() );
+-		m_script->LoadFile( filename.c_str() );
++        const bool settings = !strcmp(name, "ui/controls.urc");
++        bool headZone = false;
++        std::string layout;
++        if (settings) layout = SettingsLayout(filename.c_str(), headZone);
++        if (layout.empty()) m_script->LoadFile( filename.c_str() );
++        else m_script->Parse(layout.c_str(), (int)layout.size(), filename.c_str());
  		ProcessCommands();
 -		delete m_script;
-+        if (!strcmp(name, "ui/controls.urc") && m_currentContainer) {
-+            const std::string pane = NativeSettings(g_eLanguage);
++        if (settings && m_currentContainer) {
++            const std::string pane = NativeSettings(g_eLanguage, headZone);
 +            m_script->Parse(pane.c_str(), (int)pane.size(), "native-settings");
 +            ProcessCommands();
 +            CompleteSettingsOrder(m_currentContainer);

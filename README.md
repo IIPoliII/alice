@@ -1,5 +1,21 @@
 # Alice
 
+## This fork
+
+Changes to the browser player:
+
+- **VorpalFix built in.** `just web` fetches the pinned release and the player loads it
+  for every 2011 installation, whether or not the game folder has it.
+- **One settings page in the fifth zone of the phrenology head**: language, remastered
+  models and the former Advanced options. The choices are read back at the next launch.
+- **A Video page that fits a browser**: brightness and texture options only.
+- **Saved games**: the browser is asked to keep them, and the start page imports the
+  `save` folder of an existing installation or downloads them as a ZIP.
+- A restyled start page; the bottom bar stays hidden until the pointer reaches it.
+
+Without `uv` and `just`, run `python tools/fetch_vorpalfix.py build/wasm/site` after the build.
+`tools/web_test.py` still selects the language on the start page and needs updating.
+
 This native port of *American McGee’s Alice* builds on **[Wemino’s Alice1-decomp](https://github.com/Wemino/Alice1-decomp/tree/9266deaeffdd553f525b863ee0f1ca5936e5c6d0)**. We compile that reconstruction of the 2011 Windows release with [our portability changes](overlays/port) and a [native SDL host](native/port).
 
 The native Apple silicon app runs the recovered engine, server, game, client, UI and OpenGL renderer. It plays both retail editions with your own data and supports four languages on the multilingual 2011 release. The [Windows x64 build](DEVELOPING.md#cross-build-windows-x64-from-macos) uses the same game and SDL host. Windows gameplay is untested. See [gameplay checks](DEVELOPING.md#test-the-port) for map and campaign coverage. Retail files, compilers, the external reconstruction and generated source stay local.

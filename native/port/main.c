@@ -209,6 +209,10 @@ int main(int argc, char **argv) {
     Loc_Init();
     g_eLanguage = language;
     Com_Init(commands);
+    // The in-game language choice, read back by the host at the next launch.
+    // English is the default and is therefore not written to the config.
+    Cvar_Get("ui_language", "0", CVAR_ARCHIVE);
+    Cvar_SetValue("ui_language", language);
     PadRegisterSettings();
 #ifndef __EMSCRIPTEN__
     if (!hidden && !script) PadInit();

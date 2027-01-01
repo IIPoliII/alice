@@ -29,6 +29,7 @@ port:
 web:
     emcmake cmake -S native -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DALICE_SDL_ARCHIVES="${ALICE_SDL_ARCHIVES:-}" -DALICE_CODEC_ARCHIVES="${ALICE_CODEC_ARCHIVES:-}"
     cmake --build build/wasm
+    uv run --frozen python tools/fetch_vorpalfix.py build/wasm/site
 
 # Serve only the compiled player on loopback. The port is part of the save origin.
 web-serve port="8080": web

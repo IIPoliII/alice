@@ -1,5 +1,6 @@
-// Append two groups to the active retail Settings layout. Keep its artwork,
-// pointer scaling, menu focus, Apply / Cancel and Escape behavior.
+// Adapt the active retail Settings layout for the browser. Keep its artwork,
+// pointer scaling, menu focus, Apply / Cancel and Escape behavior, and add the
+// pages below. With VorpalFix's layout, its fifth head zone opens the port's page.
 namespace {
 // Retail navigation walks a dense, one-based sequence over *all* pages and
 // skips disabled groups. The disc only numbers its binding list. The 2011
@@ -59,13 +60,17 @@ struct SettingsPane {
                       "fontjustify center center\nfontpos ") + (width > 150 ? "57" : "37") + " 8\ntitle \"" + title +
                "\"\nstuffcommand \"" + action + "\\n\"");
     }
-    void page(const char *name, int x, const char *title, const char *apply, const char *cancel) {
+    // Start filling a page and give it its Apply / Cancel pair.
+    void page(const char *name, const char *apply, const char *cancel) {
         const string back = "; widgetcommand TitleBar activategroup group_main";
-        group = "group_main";
-        button(x, 126, title, string("widgetcommand TitleBar activategroup ") + name);
         group = name;
         button(50, 110, apply, "ui_setcvars " + group + back);
         button(184, 116, cancel, "ui_restorecvars " + group + back);
+    }
+    // A button of the main settings screen that opens a page.
+    void opener(const char *name, int x, const char *title) {
+        group = "group_main";
+        button(x, 126, title, string("widgetcommand TitleBar activategroup ") + name);
     }
 
     void label(int y, const char *title) {
@@ -83,60 +88,122 @@ struct SettingsPane {
                string("fgcolor 1 1 1 1\nchecked_shader ui/control/checkbox_checked\n"
                       "unchecked_shader ui/control/checkbox_unchecked\nlinkcvar ") + cvar);
     }
+    // One-line rows, for the page that holds every port option.
+    void choice(int y, const char *title, const char *cvar, const string &items) {
+        label(y, title);
+        widget("List", 208, y + 1, 102, 20,
+               string("fontjustify center top\nlinkcvar ") + cvar + "\n" + items);
+    }
+    void slider(int y, const char *title, const char *cvar, const char *range) {
+        label(y, title);
+        widget("Slider", 88, y + 16, 200, 16, string("linkcvar ") + cvar + "\n" + range);
+    }
 };
+
+void Replace(std::string &text, const std::string &from, const std::string &to) {
+    for (size_t at = 0; (at = text.find(from, at)) != std::string::npos; at += to.size())
+        text.replace(at, from.size(), to);
+}
 }
 
-static std::string NativeSettings(int language) {
+// The retail or VorpalFix layout, with its Video page and fifth head zone sent
+// to the port's pages. Their original widgets stay in groups nothing activates.
+static std::string SettingsLayout(const char *name, bool &headZone) {
+    char *data = NULL;
+    const int length = uii.ReadFile(name, &data, 1);
+    if (length <= 0) return std::string();
+    std::string text(data, length);
+    uii.FreeFile(data);
+    headZone = text.find("activategroup group_vf") != std::string::npos;
+    Replace(text, "activategroup group_vf", "activategroup group_native");
+    Replace(text, "activategroup group_video", "activategroup group_display");
+    return text;
+}
+
+static std::string NativeSettings(int language, bool headZone) {
     struct Labels {
         const char *more, *pad, *apply, *cancel, *off, *on;
         const char *fps, *smoothing, *sync, *letterbox, *hud, *logos, *title, *cursor;
         const char *prompts, *icons, *swap, *look, *invert, *deadzone, *gyro, *motion, *calibrate;
+        const char *language, *models, *samples, *scaling, *anisotropy, *restart;
+        const char *brightness, *detail, *detailTextures;
     };
     static const Labels labels[MAX_LANGUAGES] = {
         {"Advanced", "Gamepad", "Apply", "Cancel", "Off", "On",
          "Frame limit", "Camera smoothing", "Vertical sync", "Letterbox",
          "Console HUD", "Studio logos", "Console title", "Scale cursor",
          "Show prompts", "Button icons", "Swap A/B and X/Y", "Look speed",
-         "Invert stick Y", "Stick dead zone", "Gyro aiming", "Gyro speed", "Calibrate gyro"},
+         "Invert stick Y", "Stick dead zone", "Gyro aiming", "Gyro speed", "Calibrate gyro",
+         "Language *", "Remastered models *", "MSAA", "Supersampling", "Anisotropic filter",
+         "* Applies after a restart",
+         "Brightness", "Texture detail", "Detail textures"},
         {"Erweitert", "Gamepad", "OK", "Abbruch", "Aus", "An",
          "FPS-Limit", "Kameraglaettung", "VSync", "Kinobalken",
          "Konsolen-HUD", "Studio-Logos", "Konsolentitel", "Zeiger skalieren",
          "Tastenhinweise", "Tastensymbole", "A/B, X/Y tauschen", "Blicktempo",
-         "Stick-Y umkehren", "Stick-Totzone", "Gyro-Zielen", "Gyro-Tempo", "Gyro kalibrieren"},
+         "Stick-Y umkehren", "Stick-Totzone", "Gyro-Zielen", "Gyro-Tempo", "Gyro kalibrieren",
+         "Sprache *", "Neue Modelle *", "MSAA", "Supersampling", "Anisotroper Filter",
+         "* Wirkt nach einem Neustart",
+         "Helligkeit", "Texturdetails", "Detailtexturen"},
         {"Avance", "Manette", "Valider", "Annuler", "Non", "Oui",
          "Limite IPS", "Lissage camera", "Synchro verticale", "Bandes noires",
          "ATH console", "Logos studios", "Titre console", "Ajuster curseur",
          "Aide manette", "Icones touches", "Inverser A/B, X/Y", "Vitesse de vue",
-         "Inverser axe Y", "Zone morte", "Visee gyro", "Vitesse gyro", "Calibrer gyro"},
+         "Inverser axe Y", "Zone morte", "Visee gyro", "Vitesse gyro", "Calibrer gyro",
+         "Langue *", "Nouveaux modeles *", "MSAA", "Surechantillonnage", "Filtre anisotrope",
+         "* Apres un redemarrage",
+         "Luminosite", "Detail des textures", "Textures de detail"},
         {"Avanzado", "Mando", "Aceptar", "Cancelar", "No", "Si",
          "Limite de FPS", "Suavizar camara", "Sinc. vertical", "Barras negras",
          "HUD de consola", "Logos de inicio", "Titulo consola", "Escalar cursor",
          "Ayuda del mando", "Iconos de botones", "Cambiar A/B, X/Y", "Velocidad de vista",
-         "Invertir eje Y", "Zona muerta", "Apuntar con giro", "Velocidad de giro", "Calibrar giro"},
+         "Invertir eje Y", "Zona muerta", "Apuntar con giro", "Velocidad de giro", "Calibrar giro",
+         "Idioma *", "Modelos nuevos *", "MSAA", "Supermuestreo", "Filtro anisotropico",
+         "* Se aplica al reiniciar",
+         "Brillo", "Detalle de texturas", "Texturas de detalle"},
     };
     const Labels &text = labels[language >= 0 && language < MAX_LANGUAGES ? language : 0];
     SettingsPane pane;
     using std::string;
-    pane.page("group_native", 46, text.more, text.apply, text.cancel);
-    pane.list(76, "MSAA", "r_multisamples", string("additem 0 ") + text.off +
+    if (!headZone) pane.opener("group_native", 46, text.more);
+    pane.page("group_native", text.apply, text.cancel);
+    const string onOff = string("additem 0 ") + text.off + "\nadditem 1 " + text.on;
+    int y = 72;
+    const auto row = [&y]() { const int top = y; y += 22; return top; };
+    pane.choice(row(), text.language, "ui_language",
+         "additem 0 English\nadditem 1 Deutsch\nadditem 2 Francais\nadditem 3 Espanol");
+    if (uii.ReadFile("vorpalfix.txt", NULL, 1) > 0 || headZone)
+        pane.choice(row(), text.models, "fs_remasteredModels", onOff);
+    pane.choice(row(), text.samples, "r_multisamples", string("additem 0 ") + text.off +
          "\nadditem 2 2x\nadditem 4 4x\nadditem 8 8x");
-    pane.list(115, "Supersampling", "r_ssaa", string("additem 1 ") + text.off +
+    pane.choice(row(), text.scaling, "r_ssaa", string("additem 1 ") + text.off +
          "\nadditem 1.25 1.25x\nadditem 1.5 1.5x\nadditem 2 2x");
-    pane.list(154, text.fps, "com_maxfps", string("additem 0 ") + text.off +
+    pane.choice(row(), text.anisotropy, "r_ext_max_anisotropy", string("additem 0 ") + text.off +
+         "\nadditem 2 2x\nadditem 4 4x\nadditem 8 8x\nadditem 16 16x");
+    pane.choice(row(), text.fps, "com_maxfps", string("additem 0 ") + text.off +
          "\nadditem 30 30\nadditem 60 60\nadditem 75 75\nadditem 85 85\nadditem 90 90"
          "\nadditem 120 120\nadditem 144 144\nadditem 165 165\nadditem 240 240");
     // The client stores how much of the *new* position to use at 30 Hz.
-    pane.list(193, text.smoothing, "cg_camerascale",
+    pane.choice(row(), text.smoothing, "cg_camerascale",
          "additem 0.1 0.9\nadditem 0.2 0.8\nadditem 0.315 0.685\nadditem 0.5 0.5\nadditem 1 0");
-    pane.check(234, text.sync, "r_swapInterval");
-    pane.check(257, text.letterbox, "cg_letterbox");
-    pane.check(280, text.hud, "ui_consoleHUD");
-    pane.check(303, text.logos, "ui_originalIntro");
+    pane.check(row(), text.sync, "r_swapInterval");
+    pane.check(row(), text.letterbox, "cg_letterbox");
+    pane.check(row(), text.hud, "ui_consoleHUD");
+    pane.check(row(), text.logos, "ui_originalIntro");
     if (uii.ReadFile("title_bg.tga", NULL, 1) > 0)
-        pane.check(326, text.title, "ui_consoleTitle");
-    pane.check(349, text.cursor, "ui_scaleCursor");
+        pane.check(row(), text.title, "ui_consoleTitle");
+    pane.check(row(), text.cursor, "ui_scaleCursor");
+    pane.label(354, text.restart);
 
-    pane.page("group_gamepad", 179, text.pad, text.apply, text.cancel);
+    // Only what means something in a browser: no resolution, colour or texture
+    // depth, or fullscreen checkbox (the page has its own fullscreen button).
+    pane.page("group_display", text.apply, text.cancel);
+    pane.slider(120, text.brightness, "r_gamma", "slidertype float\nsetrange .5 1.5\nstepsize .05");
+    pane.slider(180, text.detail, "r_picmip", "slidertype integer\nsetrange 3 0\nstepsize -1");
+    pane.check(250, text.detailTextures, "r_detailtextures");
+
+    pane.opener("group_gamepad", headZone ? 112 : 179, text.pad);
+    pane.page("group_gamepad", text.apply, text.cancel);
     const char *speed = "additem 0.25 0.25x\nadditem 0.5 0.5x\nadditem 0.75 0.75x\n"
                         "additem 1 1x\nadditem 1.25 1.25x\nadditem 1.5 1.5x\n"
                         "additem 2 2x\nadditem 3 3x\nadditem 4 4x";

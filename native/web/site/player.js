@@ -9,7 +9,6 @@ const stream = byId('stream');
 const remote = byId('remote');
 const progress = byId('progress');
 const canStream = document.documentElement.hasAttribute('data-stream') && window.crossOriginIsolated;
-const language = byId('language');
 const canvas = document.querySelector('canvas');
 const view = byId('screen');
 const sound = byId('sound');
@@ -77,17 +76,11 @@ async function selectMedia(read) {
     try {
         blobs = await read();
         const names = new Set(blobs.map(blob => blob.name));
-        const packs = {de: ['g', 'DEU'], fr: ['f', 'FRA'], es: ['s', 'ESN']};
-        for (const option of language.options) {
-            const pack = packs[option.value];
-            option.disabled = !!pack && !names.has('base/loc/base_' + pack[0] + '.pk3') &&
-                !blobs.some(blob => blob.name.startsWith('base/loc/' + pack[1] + '/'));
-        }
-        language.value = 'en';
-        byId('locale').hidden = ![...language.options].some(o => o.value !== 'en' && !o.disabled);
         byId('edition').textContent = names.has('base/alice-web-v2.txt') ? '2011 release · Compact English bundle' :
             names.has('base/alice-web-v1.txt') ? '2011 release · English web bundle' :
             names.has('base/pak5_mod.pk3') ? '2011 release' : '2000 release';
+        edition = names.has('base/pak5_mod.pk3') ? '2011' : '2000';
+        await showSaves().catch(() => {});
         message('');
     } catch (error) {
         blobs = null;
@@ -137,6 +130,38 @@ sound.onclick = () => {
     sound.textContent = gain.gain.value ? 'Mute' : 'Unmute';
     canvas.focus();
 };
+
+// Saved games can be brought in and taken out before playing.
+const importSaves = byId('import-saves');
+const downloadButton = byId('download-saves');
+const saveFiles = byId('save-files');
+let edition = '2011';
+
+async function showSaves() {
+    const saves = await saveStore.read(edition);
+    byId('save-count').textContent = saves.count === 1 ? '1 saved game' : saves.count + ' saved games';
+    downloadButton.disabled = !saves.count;
+}
+async function savesAction(action) {
+    try {
+        await action();
+        await showSaves();
+    } catch (error) { message(error.message); }
+}
+importSaves.onclick = () => saveFiles.click();
+saveFiles.onchange = () => {
+    const chosen = Array.from(saveFiles.files);
+    saveFiles.value = '';
+    savesAction(async () => {
+        const count = await saveStore.write(edition, chosen,
+            names => confirm('Replace these saved games with the ones from disk?\n' + names.join('\n')));
+        if (count) message('Imported ' + count + (count === 1 ? ' saved game.' : ' saved games.'));
+    });
+};
+downloadButton.onclick = () => savesAction(async () => {
+    downloadSaves({year: edition, file: exportSaves(await saveStore.read(edition), edition)});
+});
+savesAction(async () => {});
 
 function finish(error) {
     heldKeys.clear();
@@ -297,16 +322,17 @@ function receive({data}) {
 play.onclick = stream.onclick = () => {
     const streaming = !blobs && canStream;
     if (!streaming && !blobs) return;
-    play.disabled = stream.disabled = chooseArchive.disabled = choose.disabled = language.disabled = true;
+    play.disabled = stream.disabled = chooseArchive.disabled = choose.disabled = true;
     message(streaming ? 'Connecting…' : 'Opening game files…');
+    // Ask the browser not to evict saved games when disk space runs low.
+    navigator.storage?.persist?.().catch(() => {});
     openAudio();
     try {
         worker = new Worker('worker.js');
         worker.onmessage = receive;
         worker.onerror = event => finish(event.message || 'Could not load the game worker.');
         const surface = canvas.transferControlToOffscreen();
-        worker.postMessage({type: 'start', canvas: surface, blobs, streaming,
-            language: streaming ? 'en' : language.value}, [surface]);
+        worker.postMessage({type: 'start', canvas: surface, blobs, streaming}, [surface]);
         blobs = null;
     } catch (error) { finish(error.message); }
 };

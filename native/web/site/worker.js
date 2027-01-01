@@ -1,5 +1,5 @@
 'use strict';
-importScripts('alice.js', 'saves.js');
+importScripts('alice.js', 'saves.js', 'settings.js');
 
 // Minizip does many short seeks around each central directory. Share a
 // bounded cache across all opens, including independent handles to one PK3.
@@ -106,6 +106,7 @@ async function initialize({canvas, blobs, streaming = false}) {
         importScripts('stream.js');
         prefetch = await mountStream(game);
     } else {
+        if (year === '2011') blobs = await withVorpalFix(blobs);
         mountMedia(game, blobs);
     }
     const {FS, IDBFS, GL} = game;
@@ -124,11 +125,13 @@ async function initialize({canvas, blobs, streaming = false}) {
     });
     if (!context || !GL.makeContextCurrent(context)) throw Error('WebGL 2 is unavailable.');
     canvas.addEventListener('webglcontextlost', () => fail(Error('WebGL context lost. Reload the game.')));
+    return blobs;
 }
 
 async function start(data) {
-    await initialize(data);
-    const status = game.callMain(['--data', '/game', '--user-dir', '/profiles', '--language', data.language]);
+    const blobs = await initialize(data);
+    const status = game.callMain(['--data', '/game', '--user-dir', '/profiles',
+        ...startupArguments(game.FS, year, blobs || [])]);
     if (status) throw Error('Game startup failed.');
     postMessage({type: 'ready'});
     requestAnimationFrame(tick);

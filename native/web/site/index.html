@@ -9,6 +9,8 @@
     <link rel="icon" href="Alice.svg">
     <link rel="stylesheet" href="style.css">
     <script defer src="media.js"></script>
+    <script defer src="saves.js"></script>
+    <script defer src="save-store.js"></script>
     <script defer src="player.js"></script>
 </head>
 <body>
@@ -23,20 +25,18 @@
         </div>
         <div id="selection" hidden>
             <p id="edition"></p>
-            <label id="locale">Language
-                <select id="language">
-                    <option value="en">English</option>
-                    <option value="de">Deutsch</option>
-                    <option value="fr">Français</option>
-                    <option value="es">Español</option>
-                </select>
-            </label>
             <button id="play" class="primary">Play</button>
         </div>
         <input type="file" id="files" webkitdirectory multiple hidden>
         <button id="choose" class="primary">Choose game folder</button>
         <input type="file" id="archive" accept=".zip" hidden>
         <button id="choose-archive">Open web ZIP</button>
+        <div id="saves">
+            <span id="save-count">Saved games</span>
+            <input type="file" id="save-files" webkitdirectory multiple hidden>
+            <button id="import-saves">Import from folder</button>
+            <button id="download-saves">Download</button>
+        </div>
         <p id="message" role="status"></p>
         <p class="note">Your files stay on this computer, even if the picker says “Upload”. Saves and settings live in this browser.</p>
     </main>

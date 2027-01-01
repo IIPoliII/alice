@@ -11,7 +11,7 @@ static bool languageMounted;
 static bool AliceMountPack(const char *path, const char *dir, const char *name) {
     bool remaster = !Q_stricmp(name, "pak5_mod.pk3") &&
                     !Q_stricmp(dir, BASEGAME) && !strcmp(path, Sys_DefaultCDPath());
-    if (remaster && !Cvar_Get("fs_remasteredModels", "1", CVAR_INIT)->integer)
+    if (remaster && !Cvar_Get("fs_remasteredModels", "1", CVAR_ARCHIVE | CVAR_LATCH)->integer)
         return false;
     pack_t *pak = FS_LoadZipFile(FS_BuildOSPath(path, dir, name), remaster);
     if (!pak) return false;
