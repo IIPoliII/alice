@@ -1,0 +1,25 @@
+Let a second client join a level.
+
+--- a/fgame/player.cpp
++++ b/fgame/player.cpp
+@@ -3805,4 +3805,7 @@
+ 
+-	statemap_Legs = GetStatemap( str( g_statefile->string ) + "_Legs.st", (Condition<Class> *)Conditions, &legs_conditionals, qtrue );
+-	statemap_Torso = GetStatemap( str( g_statefile->string ) + "_Torso.st", (Condition<Class> *)Conditions, &torso_conditionals, qtrue );
++	// Reloading frees the maps another player is still animating from.
++	const qboolean alone = (qboolean)( game.maxclients == 1 );
++
++	statemap_Legs = GetStatemap( str( g_statefile->string ) + "_Legs.st", (Condition<Class> *)Conditions, &legs_conditionals, alone );
++	statemap_Torso = GetStatemap( str( g_statefile->string ) + "_Torso.st", (Condition<Class> *)Conditions, &torso_conditionals, alone );
+ 
+--- a/qcommon/sv_world.c
++++ b/qcommon/sv_world.c
+@@ -408,3 +408,8 @@
+ 	ap.maxcount = maxcount;
+ 
++	// A client that joined another game has no server world to search.
++	if ( !com_sv_running->integer ) {
++		return 0;
++	}
++
+ 	SV_AreaEntities_r( sv_worldSectors, &ap );

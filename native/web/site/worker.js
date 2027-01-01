@@ -77,6 +77,9 @@ function persist() {
     return pending;
 }
 
+// The IndexedDB folder holding settings and saves.
+let profiles = '/profiles';
+
 async function initialize({canvas, blobs, streaming = false}) {
     // A local session never opens the network media cache.
     streaming = streaming && !blobs;
@@ -101,6 +104,7 @@ async function initialize({canvas, blobs, streaming = false}) {
             console.error(line);
         },
         onAbort: fail,
+        sendPacket: packet => postMessage({type: 'net', packet}, [packet.buffer]),
     });
     if (streaming) {
         importScripts('stream.js');
@@ -110,9 +114,9 @@ async function initialize({canvas, blobs, streaming = false}) {
         mountMedia(game, blobs);
     }
     const {FS, IDBFS, GL} = game;
-    FS.mkdir('/profiles');
+    FS.mkdir(profiles);
     IDBFS.queuePersist = () => {};
-    FS.mount(IDBFS, {autoPersist: true}, '/profiles');
+    FS.mount(IDBFS, {autoPersist: true}, profiles);
     try { await sync(true); }
     catch { throw Error('Could not open saved games. Allow site storage and try again.'); }
     IDBFS.queuePersist = persist;
@@ -130,18 +134,19 @@ async function initialize({canvas, blobs, streaming = false}) {
 
 async function start(data) {
     const blobs = await initialize(data);
-    const status = game.callMain(['--data', '/game', '--user-dir', '/profiles',
-        ...startupArguments(game.FS, year, blobs || [])]);
+    const status = game.callMain(['--data', '/game', '--user-dir', profiles,
+        ...startupArguments(game.FS, profiles, year, blobs || []), ...data.coop]);
     if (status) throw Error('Game startup failed.');
     postMessage({type: 'ready'});
     requestAnimationFrame(tick);
 }
 
 async function launch(data) {
+    profiles = data.profiles || profiles;
     // An IDBFS sync reconciles the entire mount. A second writer with an
     // older view could otherwise erase saves created in the first tab.
     if (!navigator.locks) throw Error('Open this page on localhost or HTTPS to enable browser saves.');
-    await navigator.locks.request('alice-profiles', {ifAvailable: true}, async lock => {
+    await navigator.locks.request('alice-' + profiles.slice(1), {ifAvailable: true}, async lock => {
         if (!lock) throw Error('Alice is already running in another tab. Quit there before playing here.');
         await start(data);
         // The owner terminates this worker on quit or failure, releasing the lock.
@@ -197,6 +202,9 @@ onmessage = ({data}) => {
     if (!game) return;
     try {
         switch (data.type) {
+        case 'net':
+            game.ccall('AliceNetReceive', null, ['array', 'number'], [data.packet, data.packet.length]);
+            break;
         case 'key':
             game.ccall('AliceKey', null, ['string', 'number', 'number', 'number'],
                 [data.name, data.down, data.repeat, data.text]);

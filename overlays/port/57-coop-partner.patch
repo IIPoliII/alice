@@ -1,0 +1,67 @@
+Keep a partner with the host and on their feet.
+
+--- a/fgame/g_main.cpp
++++ b/fgame/g_main.cpp
+@@ -816,6 +816,23 @@
+ G_ClientEndServerFrames
+ =================
+ */
++// The level scripts only move the first player, so a partner is kept beside them.
++static void G_FollowHost( Player *partner ) {
++	Entity *host = g_entities->entity;
++
++	if ( !host ) {
++		return;
++	}
++
++	// an owner and what it owns never collide, so the two cannot get stuck
++	partner->edict->ownerNum = 0;
++
++	if ( level.cinematic || ( partner->origin - host->origin ).length() > 1500 ) {
++		partner->setOrigin( host->origin );
++		partner->velocity = vec_zero;
++	}
++}
++
+ void G_ClientEndServerFrames( int frameTime ) {
+ 	int        i;
+ 	gentity_t *ent;
+@@ -831,6 +848,9 @@
+ 		if ( frameTime > 0 && !level.intermissiontime && !ent->entity->deadflag && ent->entity->isSubclassOf( Player ) ) {
+ 			Player *player = (Player *)ent->entity;
+ 			player->mana = AliceRefillWill( player->mana, player->max_mana, skill->integer, level.inttime, frameTime, g_will20fps->integer );
++		}
++		if ( i > 0 && ent->entity->isSubclassOf( Player ) ) {
++			G_FollowHost( (Player *)ent->entity );
+ 		}
+ 		ent->entity->ProcessEvent( EV_ClientEndFrame );
+ 	}
+--- a/fgame/player.cpp
++++ b/fgame/player.cpp
+@@ -3043,7 +3043,10 @@
+ 	origin.copyTo( edict->s.origin2 );
+ 	edict->s.renderfx |= RF_FRAMELERP;
+ 
+-	KillBox( this );
++	// A partner arrives on the spot the host occupies.
++	if ( edict->s.number == 0 ) {
++		KillBox( this );
++	}
+ 
+ 	setAngles( angles );
+ 	SetViewAngles( angles );
+@@ -3097,6 +3097,14 @@
+ 
+ 	pain_type = (meansOfDeath_t)meansofdeath;
+ 
++	// A dead partner gets back up beside the host; the game ends only with the host.
++	if ( edict->s.number > 0 && g_entities->entity ) {
++		health = max_health;
++		setOrigin( g_entities->entity->origin );
++		velocity = vec_zero;
++		return;
++	}
++
+ 	if ( rope_grabbed ) {
+ 		RopeRelease();
+ 	}

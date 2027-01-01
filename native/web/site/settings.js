@@ -17,8 +17,8 @@ async function withVorpalFix(blobs) {
 
 // Language and model choice are needed before the engine mounts its files, so
 // read them from the config the game saved in the browser.
-function startupArguments(FS, year, blobs) {
-    const path = '/profiles/' + year + '/base/config.cfg';
+function startupArguments(FS, profiles, year, blobs) {
+    const path = profiles + '/' + year + '/base/config.cfg';
     const config = FS.analyzePath(path).exists ? FS.readFile(path, {encoding: 'utf8'}) : '';
     const value = name => config.match(new RegExp('^seta ' + name + ' "([^"]*)"', 'm'))?.[1];
 

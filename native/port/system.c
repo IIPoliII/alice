@@ -151,9 +151,11 @@ char *Sys_GetWholeClipboard(void) {
 }
 void Sys_SetClipboard(const char *text) { SDL_SetClipboardText(text); }
 void NET_Sleep(int msec) { if (msec > 0) SDL_Delay(msec); }
+#ifndef __EMSCRIPTEN__ // the browser player has its own transport, web/net.c
 void Sys_SendPacket(int length, const void *data, netadr_t to) {}
 qboolean Sys_IsLANAddress(netadr_t addr) { return addr.type == NA_LOOPBACK; }
 qboolean Sys_StringToAdr(const char *s, netadr_t *a) { return qfalse; }
+#endif
 
 // Windows-only shell handoff, console window and platform account services.
 void Sys_ShellOpen(const char *file, const char *args) { Com_Printf("External launch disabled: %s\n", file); }

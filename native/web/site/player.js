@@ -282,6 +282,26 @@ function gamepad() {
     requestAnimationFrame(gamepad);
 }
 
+// Two players: ?host=room starts a game the other joins with ?join=room.
+// Both pages come from tools/coop_server.js, which relays the game's packets.
+// A co-op game saves apart, so it can never damage the solo saves.
+const query = new URLSearchParams(location.search);
+const room = query.get('host') || query.get('join');
+const coopArguments = query.get('host') ? ['+set', 'sv_maxclients', '2',
+        ...(query.get('map') ? ['+map', query.get('map')] : [])]
+    : query.get('join') ? ['+connect', 'partner'] : [];
+const profiles = query.get('host') ? '/coop' : query.get('join') ? '/coop-guest' : '/profiles';
+let partner;
+function joinRoom() {
+    if (!room) return;
+    const url = new URL('coop', location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.search = new URLSearchParams({room});
+    partner = new WebSocket(url);
+    partner.binaryType = 'arraybuffer';
+    partner.onmessage = event => send('net', {packet: new Uint8Array(event.data)});
+}
+
 function receive({data}) {
     switch (data.type) {
     case 'progress':
@@ -297,7 +317,9 @@ function receive({data}) {
         byId('player').hidden = false;
         canvas.focus();
         requestAnimationFrame(gamepad);
+        joinRoom();
         break;
+    case 'net': if (partner?.readyState === WebSocket.OPEN) partner.send(data.packet); break;
     case 'size': canvas.style.setProperty('--ratio', data.width / data.height); break;
     case 'mode': showMode(data.mode); break;
     case 'no-pad':
@@ -332,7 +354,7 @@ play.onclick = stream.onclick = () => {
         worker.onmessage = receive;
         worker.onerror = event => finish(event.message || 'Could not load the game worker.');
         const surface = canvas.transferControlToOffscreen();
-        worker.postMessage({type: 'start', canvas: surface, blobs, streaming}, [surface]);
+        worker.postMessage({type: 'start', canvas: surface, blobs, streaming, coop: coopArguments, profiles}, [surface]);
         blobs = null;
     } catch (error) { finish(error.message); }
 };

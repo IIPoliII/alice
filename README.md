@@ -13,6 +13,24 @@ Changes to the browser player:
   `save` folder of an existing installation or downloads them as a ZIP.
 - A restyled start page; the bottom bar stays hidden until the pointer reaches it.
 
+### Co-op (experimental)
+
+Two players share one game: same level, same enemies. After the build:
+
+```sh
+node tools/coop_server.js 8082
+```
+
+Open `http://localhost:8082/?host=alice` in one window and `http://localhost:8082/?join=alice`
+in another. Keep both windows visible: a hidden tab stops its game. Add `&map=wchess1`
+to the host address to start on a level.
+
+- The level scripts drive the host only. The partner is moved beside the host during
+  cinematics or when left far behind, and gets back up there instead of ending the game.
+- Co-op keeps its own saves, so it cannot damage the solo ones.
+- The relay listens on this computer only. Playing from two machines needs an HTTPS relay.
+- Not tested: a whole campaign, bosses, vehicles, loading a save during a co-op game.
+
 Without `uv` and `just`, run `python tools/fetch_vorpalfix.py build/wasm/site` after the build.
 `tools/web_test.py` still selects the language on the start page and needs updating.
 
