@@ -799,3 +799,23 @@ and a fallen player gets back up beside the one still standing.
  		ev->AddString( "splash" );
  		fx->PostEvent( ev, thrown_time[firemodeindex] - 0.5 );
  		fx->PostEvent( EV_Remove, thrown_time[firemodeindex] + 1.3 );
+--- a/qcommon/cl_input.c
++++ b/qcommon/cl_input.c
+@@ -646,17 +646,12 @@
+ 		cls.realtime - clc.lastPacketSentTime < 1000 ) {
+ 		return qfalse;
+ 	}
+ 
+ 	// send every frame for loopbacks
+ 	if ( clc.netchan.remoteAddress.type == NA_LOOPBACK ) {
+-		return qtrue;
+-	}
+-
+-	// send every frame for LAN
+-	if ( Sys_IsLANAddress( clc.netchan.remoteAddress ) ) {
+ 		return qtrue;
+ 	}
+ 
+ 	// check for exceeding cl_maxpackets
+ 	if ( cl_maxpackets->integer < 15 ) {
+ 		Cvar_Set( "cl_maxpackets", "15" );

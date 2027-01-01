@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
+const {admit, announce, depart, readEntry, sameOrigin} = require('../deploy/room.mjs');
 
 const site = path.resolve(process.argv[3] || path.join(__dirname, '..', 'build', 'wasm', 'site'));
 const types = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -29,28 +30,38 @@ function frame(body, opcode = 2) {
         : Buffer.from([0x80 | opcode, 126, body.length >> 8, body.length & 255]);
     return Buffer.concat([head, body]);
 }
-const tell = (socket, text) => socket.write(frame(Buffer.from(text), 1));
+const goodbye = Buffer.from([0x88, 2, 1000 >> 8, 1000 & 255]);
 
 server.on('upgrade', (request, socket) => {
+    const {host, origin, 'sec-websocket-key': key} = request.headers;
     const url = new URL(request.url, 'http://localhost');
-    const key = request.headers['sec-websocket-key'];
-    if (url.pathname !== '/coop' || !key) return socket.destroy();
+    const entry = readEntry(url);
+    if (url.pathname !== '/coop' || !key || !entry || !sameOrigin(origin, host)) {
+        return socket.end('HTTP/1.1 ' + (entry ? '403 Forbidden' : '400 Bad Request') + '\r\n\r\n');
+    }
     const accept = crypto.createHash('sha1')
         .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n' +
         'Connection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
 
-    const host = url.searchParams.get('host');
-    const name = host || url.searchParams.get('join');
-    if (host && !rooms.has(name)) rooms.set(name, new Set());
-    const room = rooms.get(name);
-    if (!room || room.size > 1) {
-        tell(socket, room ? 'full' : 'missing');
-        return socket.end(Buffer.from([0x88, 0]));
+    const room = rooms.get(entry.code) || rooms.set(entry.code, new Set()).get(entry.code);
+    const player = {
+        role: entry.role, seat: entry.seat,
+        send: data => socket.write(typeof data === 'string' ? frame(Buffer.from(data), 1) : frame(data)),
+        close() { room.delete(player); socket.end(goodbye); },
+    };
+    const {refusal, previous} = admit([...room], player);
+    if (refusal) {
+        player.send(refusal);
+        player.close();
+        if (!room.size) rooms.delete(entry.code);
+    } else {
+        previous?.close();
+        room.add(player);
+        announce([...room]);
     }
-    room.add(socket);
-    for (const player of room) tell(player, room.size > 1 ? 'together' : 'alone');
 
+    let closed = 1006; // no close frame seen: the connection was lost
     let pending = Buffer.alloc(0);
     socket.on('data', chunk => {
         pending = Buffer.concat([pending, chunk]);
@@ -69,20 +80,19 @@ server.on('upgrade', (request, socket) => {
             const body = Buffer.from(pending.subarray(at + 4, at + 4 + length));
             for (let i = 0; i < body.length; ++i) body[i] ^= mask[i % 4];
             pending = pending.subarray(at + 4 + length);
-            if (opcode === 8) return socket.end();
-            if (opcode !== 2) continue;
-            for (const other of room) if (other !== socket) other.write(frame(body));
+            if (opcode === 8) {
+                closed = body.length > 1 ? body.readUInt16BE(0) : 1000;
+                return socket.end(goodbye);
+            }
+            if (opcode !== 2 || !room.has(player)) continue;
+            for (const other of room) if (other !== player) other.send(body);
         }
     });
     socket.on('error', () => socket.destroy());
+    socket.on('end', () => socket.end());
     socket.on('close', () => {
-        room.delete(socket);
-        if (host) {
-            rooms.delete(name);
-            for (const guest of room) guest.end(Buffer.from([0x88, 0]));
-        } else {
-            for (const player of room) tell(player, 'alone');
-        }
+        if (room.delete(player)) depart([...room], player.role, closed);
+        if (!room.size) rooms.delete(entry.code);
     });
 });
 

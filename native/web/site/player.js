@@ -296,7 +296,10 @@ function gamepad() {
 // connection to the relay (tools/coop_server.js), the invite link and clipboard.
 // A link with ?join=code joins as soon as the game is up.
 const invited = new URLSearchParams(location.search).get('join');
-let partner, code = '', hosting = false;
+let partner, code = '', hosting = false, together = false, keepAlive, rejoinTimer;
+// Tells the relay that a returning player is the same one.
+const seat = crypto.randomUUID();
+const rejoinTime = 30000;
 
 function command(text) { send('command', {text}); }
 function coopStatus(status) { command('set coop_status "' + status + '"'); }
@@ -305,44 +308,78 @@ function readCode(text) { return text.match(/(?:[?&]join=|^\s*)([a-z0-9]{6})(?![
 function leaveRoom() {
     const socket = partner;
     partner = null;
-    hosting = false;
+    hosting = together = false;
     code = '';
-    socket?.close();
+    clearInterval(keepAlive);
+    clearTimeout(rejoinTimer);
+    socket?.close(1000);
     send('online', {online: false});
     command('set coop_code ""');
+}
+function endRoom(reason) {
+    if (together) command(hosting ? 'coop_partner_left' : 'disconnect; forcemenu main');
+    leaveRoom();
+    coopStatus(reason);
 }
 
 function enterRoom(role, room) {
     leaveRoom();
     code = room;
     hosting = role === 'host';
+    send('online', {online: true});
+    keepAlive = setInterval(() => {
+        if (partner?.readyState === WebSocket.OPEN) partner.send('ping');
+    }, 30000);
+    openRoom(0);
+}
+
+function dropPartner() {
+    if (together) command('coop_partner_left');
+    together = false;
+    coopStatus('waiting');
+}
+
+// A dropped connection is retried until the deadline. Both games keep their
+// place in the level meanwhile and carry on when the packets flow again.
+function openRoom(deadline) {
     const url = new URL('coop', location.origin);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    url.search = new URLSearchParams({[role]: room});
+    url.search = new URLSearchParams({[hosting ? 'host' : 'join']: code, seat});
     const socket = partner = new WebSocket(url);
     socket.binaryType = 'arraybuffer';
-    send('online', {online: true});
-    let together = false, refusal = 'lost';
+    let admitted = false, refusal = 'lost', settled = false;
+    // Try again or give up, once: a refusal comes before the connection closes.
+    const settle = () => {
+        if (settled || socket !== partner) return;
+        settled = true;
+        if (Date.now() > deadline || refusal === 'full') return endRoom(refusal);
+        setTimeout(() => { if (socket === partner) openRoom(deadline); }, 1000);
+    };
     socket.onmessage = ({data}) => {
         if (socket !== partner) return;
         if (typeof data !== 'string') return send('net', {packet: new Uint8Array(data)});
         if (data === 'missing' || data === 'full') {
             refusal = data;
+            settle();
         } else if (data === 'together') {
-            together = true;
+            clearTimeout(rejoinTimer);
             coopStatus(hosting ? 'together' : 'joining');
-            if (!hosting) command('connect partner');
-        } else if (data === 'alone') {
-            if (together) command('coop_partner_left');
-            together = false;
+            if (!hosting && !together) command('connect partner');
+            admitted = together = true;
+        } else if (data === 'away' || data === 'alone') {
+            // A host back from a drop may be first: the guest lost the same relay.
+            const expected = together && (data === 'away' || !admitted);
+            admitted = true;
+            clearTimeout(rejoinTimer);
+            if (!expected) return dropPartner();
             coopStatus('waiting');
+            rejoinTimer = setTimeout(hosting ? dropPartner : () => endRoom('lost'), rejoinTime);
         }
     };
-    socket.onclose = () => {
-        if (socket !== partner) return;
-        if (together) command(hosting ? 'coop_partner_left' : 'disconnect; forcemenu main');
-        leaveRoom();
-        coopStatus(refusal);
+    socket.onclose = ({code: reason}) => {
+        // The relay closes normally only when the host has ended the game.
+        if (admitted) deadline = reason === 1000 ? 0 : Date.now() + rejoinTime;
+        settle();
     };
 }
 
@@ -402,7 +439,10 @@ function receive({data}) {
         if (invited && !relaunch) coopAction({action: 'join', code: invited});
         relaunch = null;
         break;
-    case 'net': if (partner?.readyState === WebSocket.OPEN) partner.send(data.packet); break;
+    case 'net':
+        // Old positions are worthless: on a slow line, skip packets instead of queueing them.
+        if (partner?.readyState === WebSocket.OPEN && partner.bufferedAmount < 65536) partner.send(data.packet);
+        break;
     case 'coop': coopAction(data); break;
     case 'size': canvas.style.setProperty('--ratio', data.width / data.height); break;
     case 'mode': showMode(data.mode); break;

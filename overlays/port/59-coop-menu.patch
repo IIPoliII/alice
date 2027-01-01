@@ -46,3 +46,55 @@ Add the co-op menu to the browser player.
  }
  
  UILayout::UILayout( const char *name ) {
+--- a/common/uiwidget3d.cpp
++++ b/common/uiwidget3d.cpp
+@@ -144,12 +144,15 @@
+ 		uii.vidWidth, uii.vidHeight, hmodel, pos, offset, vec3_origin,
+ 		angles, animname, animframe, lightoffset, lightcolor, intensity, 1.0, fov );
+ }
+ 
+ 
+ UIAlice3D::UIAlice3D() {
++	// Settings names the model again when its key list opens. Other menus have no list.
++	m_modelname = "models/alice.tik";
++	m_scale = 0.5f;
+ 	m_thunderTimer = 0;
+ 	m_thunderIndex = 0;
+ }
+ 
+ const char *idles[] = { "idle_stand_rocktoes" };
+ int         idleCount = sizeof( idles ) / sizeof( idles[0] );
+--- a/renderer/tr_image.c
++++ b/renderer/tr_image.c
+@@ -1079,12 +1079,14 @@
+ 		}
+ 	}
+ 
+ 	ri.FS_FreeFile (buffer);
+ }
+ 
++#include "lettering.inc"
++
+ /*
+ =================
+ R_LoadImage
+ 
+ Loads any of the supported image types into a cannonical
+ 32 bit format.
+@@ -1107,13 +1109,15 @@
+ 
+ 	len = strlen(name);
+ 	if (len<5) {
+ 		return;
+ 	}
+ 
+-	if ( !Q_stricmp( name+len-4, ".tga" ) ) {
++	if ( Lettering_Load( name, pic, width, height ) ) {
++		*hasAlpha = qtrue;
++	} else if ( !Q_stricmp( name+len-4, ".tga" ) ) {
+ 		strncpy( altname, name, MAX_QPATH );
+ 		len = strlen( altname );
+ 		altname[len-3] = 'f';
+ 		altname[len-2] = 't';
+ 		altname[len-1] = 'x';
+ 		LoadFTX( altname, pic, width, height, hasAlpha );

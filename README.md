@@ -31,7 +31,10 @@ link in another window, or types the code under **Co-op → Join**. They can joi
   lost only when both are down.
 - Saves belong to the host and hold the host alone, so solo and co-op load each other's saves.
 - The partner is moved beside the host during cinematics or when left far behind.
-- The relay listens on this computer only. Playing from two machines needs an HTTPS relay.
+- A player who loses the network has 30 seconds to come back to the same place. The game goes
+  on meanwhile.
+- `tools/coop_server.js` listens on this computer only. To play from two machines, host the
+  player and its relay on Cloudflare with the [co-op Worker](deploy/COOP.md).
 - Not tested: a whole campaign, vehicles and slides, doors and triggers used by the partner.
 
 Without `uv` and `just`, run `python tools/fetch_vorpalfix.py build/wasm/site` after the build.

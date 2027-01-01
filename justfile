@@ -65,6 +65,10 @@ stream-serve port="8787": web
     @echo "Starting private preview on http://127.0.0.1:{{port}}/"
     wrangler dev --config deploy/stream.toml --local --ip 127.0.0.1 --port {{port}} --persist-to build/local-r2 --log-level warn
 
+# Test the co-op relay, or the one at COOP_URL.
+coop-test:
+    node --test --test-force-exit tests/web/coop.test.cjs
+
 # Check the media worker and R2 routes with synthetic objects.
 stream-test:
     node --test tests/web/stream.test.cjs
