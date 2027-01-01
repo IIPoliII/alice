@@ -175,6 +175,23 @@ and a fallen player gets back up beside the one still standing.
  
  		if ( dist >= max_dist ) {
  			return;
+@@ -2582,13 +2582,15 @@
+ 
+ void Entity::GetAngles( Event *ev ) {
+ 	ev->ReturnVector( angles );
+ }
+ 
+ void Entity::GetHealth( Event *ev ) {
+-	ev->ReturnFloat( health );
++	// Scripts ask whether the player is alive: with two, one is enough.
++	const Entity *partner = isSubclassOf( Player ) ? (Entity *)G_Partner( this ) : NULL;
++	ev->ReturnFloat( partner && partner->health > health ? partner->health : health );
+ }
+ 
+ void Entity::BecomeSolid( Event *ev ) {
+ 	if ( ( model.length() ) && ( ( model[0] == '*' ) || ( strstr( model.c_str(), ".bsp" ) ) ) ) {
+ 		setSolidType( SOLID_BSP );
+ 	} else if ( ev->NumArgs() == 1 ) {
 --- a/fgame/eyestaff.cpp
 +++ b/fgame/eyestaff.cpp
 @@ -187,18 +187,20 @@
@@ -327,7 +344,7 @@ and a fallen player gets back up beside the one still standing.
  
  			gi.UpdateLoadingScreen();
  			// call the precache scripts
-@@ -813,12 +873,35 @@
+@@ -813,12 +873,41 @@
  
  /*
  =================
@@ -336,22 +353,28 @@ and a fallen player gets back up beside the one still standing.
  */
 +// The level scripts only move the first player, so a partner is kept beside them.
 +static void G_FollowHost( Player *partner ) {
-+	Entity *host = g_entities->entity;
++	Player *host = (Player *)g_entities->entity;
 +
 +	// an owner and what it owns never collide, so the two cannot get stuck
 +	partner->edict->ownerNum = 0;
 +
-+	if ( !host || host->deadflag || partner->deadflag ) {
++	if ( !host || partner->deadflag ) {
 +		return;
 +	}
 +
-+	if ( !level.cinematic != !partner->watchingScene ) {
-+		partner->WatchScene( level.cinematic );
++	// A script that walks the host around uses a stand-in, which a partner
++	// would block.
++	const Entity  *standIn = host->fakePlayer;
++	const qboolean watch = (qboolean)( level.cinematic || standIn );
++	if ( !watch != !partner->watchingScene ) {
++		partner->WatchScene( watch );
 +	}
 +
-+	if ( level.cinematic ) {
-+		partner->setOrigin( host->origin );
++	if ( watch ) {
++		partner->setOrigin( standIn ? standIn->origin : host->origin );
 +		partner->velocity = vec_zero;
++	} else if ( host->deadflag ) {
++		return;
 +	} else if ( ( partner->origin - host->origin ).length() > 1500 ) {
 +		partner->StandBeside( host );
 +	}
@@ -363,7 +386,7 @@ and a fallen player gets back up beside the one still standing.
  
  	// calc the player views now that all pushing
  	// and damage has been added
-@@ -828,12 +911,15 @@
+@@ -828,12 +917,15 @@
  			continue;
  		}
  
@@ -379,7 +402,7 @@ and a fallen player gets back up beside the one still standing.
  }
  
  void G_MoveClientToIntermission( Entity *ent ) {
-@@ -1127,12 +1213,15 @@
+@@ -1127,12 +1219,16 @@
  		} else {
  			Player *player;
  
@@ -387,7 +410,8 @@ and a fallen player gets back up beside the one still standing.
  			level.spawn_entnum = ent->s.number;
  			player = new Player;
 +			if ( player->entnum > 0 && !deathmatch->integer && g_entities[0].entity ) {
-+				player->CopyWeapons( (Player *)g_entities[0].entity );
++				player->ShareState( (Player *)g_entities[0].entity );
++				G_FollowHost( player ); // a scene may be on already
 +			}
  		}
  
@@ -397,7 +421,25 @@ and a fallen player gets back up beside the one still standing.
  			// send effect if in a multiplayer game
 --- a/fgame/g_utils.cpp
 +++ b/fgame/g_utils.cpp
-@@ -1087,13 +1087,13 @@
+@@ -125,12 +125,17 @@
+ 
+ 	// dead things don't activate triggers!
+ 	if ( ( ent->client || ( ent->edict->svflags & SVF_MONSTER ) ) && ( ent->health <= 0 ) ) {
+ 		return;
+ 	}
+ 
++	// neither does a partner who is carried along by a scene
++	if ( ent->client && ent->isSubclassOf( Player ) && ( (Player *)ent )->watchingScene ) {
++		return;
++	}
++
+ 	num = gi.AreaEntities( ent->absmin, ent->absmax, touch, MAX_GENTITIES );
+ 
+ 	// be careful, it is possible to have an entity in this
+ 	// list removed before we get to it (killtriggered)
+ 	for ( i = 0; i < num; i++ ) {
+ 		hit = &g_entities[touch[i]];
+@@ -1087,13 +1092,13 @@
  			edict->s.loopSound = 0;
  	}
  
@@ -412,7 +454,7 @@ and a fallen player gets back up beside the one still standing.
  
  	arc.ArchiveInteger( &edict->s.modelindex );
  	arc.ArchiveInteger( &edict->s.skinNum );
-@@ -1113,20 +1113,20 @@
+@@ -1113,20 +1118,20 @@
  		arc.ArchiveFloat( &edict->s.bonemod[i].scale );
  	}
  
@@ -435,7 +477,7 @@ and a fallen player gets back up beside the one still standing.
  	arc.ArchiveInteger( &edict->svflags );
  
  	arc.ArchiveVec3( edict->mins );
-@@ -1141,13 +1141,13 @@
+@@ -1141,13 +1146,13 @@
  
  	arc.ArchiveVec3( edict->centroid );
  
@@ -450,7 +492,7 @@ and a fallen player gets back up beside the one still standing.
  
  	tempStr = str( edict->entname );
  	arc.ArchiveString( &tempStr );
-@@ -1582,12 +1582,44 @@
+@@ -1582,12 +1587,44 @@
  	gi.SendServerCommand( NULL, va( "fadesound %0.2f", time ) );
  }
  
@@ -602,7 +644,7 @@ and a fallen player gets back up beside the one still standing.
  		if ( quake_distance > dist ) {
 --- a/fgame/player.cpp
 +++ b/fgame/player.cpp
-@@ -3029,16 +3029,82 @@
+@@ -3029,16 +3029,125 @@
  
  	head_target = NULL;
  	right_arm_target = NULL;
@@ -619,7 +661,9 @@ and a fallen player gets back up beside the one still standing.
 +	const Vector from = other->origin + Vector( 0, 0, STEPSIZE ); // clear of a slope
 +	Vector spot = other->origin;
 +
-+	for ( int i = 0; i < (int)( sizeof( turns ) / sizeof( turns[0] ) ); i++ ) {
++	// On a chessboard the two are one piece, in the middle of its square.
++	const int tries = ( ( (Player *)other )->poweruptype & POWERUP_CHESSPUZZLE ) ? 0 : sizeof( turns ) / sizeof( turns[0] );
++	for ( int i = 0; i < tries; i++ ) {
 +		const float yaw = DEG2RAD( other->angles[YAW] + turns[i] );
 +		const Vector side = from + Vector( cos( yaw ), sin( yaw ), 0 ) * 48;
 +		trace_t trace = G_Trace( from, mins, maxs, side, host, MASK_PLAYERSOLID, qtrue, "StandBeside" );
@@ -638,7 +682,7 @@ and a fallen player gets back up beside the one still standing.
 +	origin.copyTo( edict->s.origin2 );
 +	velocity = vec_zero;
 +	setAngles( other->angles );
-+	SetViewAngles( other->angles );
++	SetViewAngles( ( (Player *)other )->GetVAngles() );
 +}
 +
 +// Scenes only direct the host. A partner sees them through the same cameras,
@@ -647,14 +691,54 @@ and a fallen player gets back up beside the one still standing.
 +	Event *ev = new Event( "hideweapon" );
 +
 +	watchingScene = watch;
++	takedamage = watch ? DAMAGE_NO : DAMAGE_AIM;
 +	if ( watch ) {
 +		hideModel();
++		setSolidType( SOLID_NOT );
 +	} else {
++		setSolidType( SOLID_BBOX );
 +		showModel();
 +		StandBeside( g_entities[0].entity );
 +	}
-+	ev->AddInteger( watch );
++	ev->AddInteger( watch || ( poweruptype & POWERUP_CHESSPUZZLE ) );
 +	ProcessEvent( ev );
++}
++
++// Scripts set up the players who are there at the time: whoever arrives later,
++// or gets back up, takes over what the other one was given.
++void Player::ShareState( Player *other ) {
++	CopyWeapons( other );
++	swims_in_water = other->swims_in_water;
++	mock_turtle_shell = other->mock_turtle_shell;
++	min_health = other->min_health;
++	flags |= other->flags & FL_GODMODE;
++	SetCamera( other->camera, 0 );
++
++	if ( !( other->poweruptype & POWERUP_CHESSPUZZLE ) ) {
++		return;
++	}
++
++	poweruptype |= POWERUP_CHESSPUZZLE;
++	memcpy( edict->s.surfaces, other->edict->s.surfaces, sizeof( edict->s.surfaces ) );
++	Event *hide = new Event( "hideweapon" );
++	hide->AddInteger( 1 );
++	ProcessEvent( hide );
++
++	const int tag = gi.Tag_NumForName( edict->s.modelindex, "origin" );
++	for ( int i = 0; i < MAX_MODEL_CHILDREN; i++ ) {
++		Entity *piece = other->children[i] == ENTITYNUM_NONE ? NULL : G_GetEntity( other->children[i] );
++		if ( !piece || piece->edict->s.tag_num != tag || !piece->model.length() ) {
++			continue;
++		}
++		Event *remove = new Event( "removeattachedmodel" );
++		remove->AddString( "origin" );
++		ProcessEvent( remove );
++		Event *attach = new Event( "attachmodel" );
++		attach->AddString( piece->model );
++		attach->AddString( "origin" );
++		ProcessEvent( attach );
++		break;
++	}
 +}
 +
 +// Get a fallen player back up next to the one still standing.
@@ -666,6 +750,7 @@ and a fallen player gets back up beside the one still standing.
 +	jump_reticule = NULL;
 +	Init();
 +	StandBeside( partner );
++	ShareState( partner );
 +	health = 25;
 +	mana = will;
  }
@@ -685,7 +770,7 @@ and a fallen player gets back up beside the one still standing.
  	setOrigin( origin + "0 0 1" );
  	origin.copyTo( edict->s.origin2 );
  	edict->s.renderfx |= RF_FRAMELERP;
-@@ -3114,13 +3180,16 @@
+@@ -3114,13 +3223,16 @@
  	angles.z = 0;
  	setAngles( angles );
  
@@ -703,7 +788,7 @@ and a fallen player gets back up beside the one still standing.
  	// Stop targeting monsters
  
  	if ( right_arm_target ) {
-@@ -8106,13 +8175,19 @@
+@@ -8106,13 +8218,20 @@
  			reticle2->ProcessEvent( EV_Remove );
  			reticle2 = NULL;
  		}
@@ -713,7 +798,8 @@ and a fallen player gets back up beside the one still standing.
 -	if ( ( deadflag == DEAD_DEAD ) && ( level.time > respawn_time ) ) {
 +	Player *partner = deadflag ? G_Partner( this ) : NULL;
 +	if ( partner && !partner->deadflag ) {
-+		const float downTime = 10;
++		// both are needed to go on with a chess puzzle
++		const float downTime = ( partner->poweruptype & POWERUP_CHESSPUZZLE ) ? 1 : 10;
 +		if ( level.time > respawn_time + downTime ) {
 +			Revive( partner );
 +		}
@@ -726,7 +812,7 @@ and a fallen player gets back up beside the one still standing.
  	client->cmd_angles[1] = SHORT2ANGLE( current_ucmd->angles[1] );
 --- a/fgame/player.h
 +++ b/fgame/player.h
-@@ -331,12 +331,16 @@
+@@ -331,12 +331,17 @@
  	void         UpdateJumpingReticle( void );
  	void         InitWorldEffects( void );
  	void         InitModel( void );
@@ -735,6 +821,7 @@ and a fallen player gets back up beside the one still standing.
  	void         Loaded( void );
 +	void         StandBeside( Entity *other );
 +	void         WatchScene( qboolean watch );
++	void         ShareState( Player *other );
 +	qboolean     watchingScene; // a partner leaves the stage to the host
 +	void         Revive( Player *partner );
  	float        CalcRoll( void );
